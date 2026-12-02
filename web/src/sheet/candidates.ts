@@ -14,12 +14,14 @@ import { powerCategory, type PowerCategoryKey } from "../lib/colors";
 import {
   ABILITY_KEYS,
   baseClassName,
+  BUY_POINTS,
   buyPointsUsed,
   DAILY_SLOT_LEVELS,
   ENCOUNTER_SLOT_LEVELS,
   LEGENDARY_SLOT_LEVEL,
   PARAGON_SLOT_LEVELS,
   UTILITY_SLOT_LEVELS,
+  purchaseAbilities,
   type Character,
   type PowerSlots,
   type SlotLevel,
@@ -255,19 +257,19 @@ export function decisionList(char: Character, opts: { targetLevel?: number } = {
   });
 
   // 属性排在种族/职业之后：分配时要用到种族加值与职业定位，提示词里会一并给出。
-  // 说明文字不再显示「已用 N/22」——升级提升也写进同一份 abilities 里，N 会超过 22 而显得像出错；
-  // 改成列当前值 + 本等级应有的升级提升点数。
-  const points = buyPointsUsed(char.abilities);
+  // 购点只按「购点基础值」计算（升级成长单独记录），所以这里可以重新显示「已用 N/22」。
+  const buy = purchaseAbilities(char);
+  const points = buyPointsUsed(buy);
   const boost = abilityBoostCounts(level);
   const boostTotal = boost.twoPlus * 2 + boost.allPlus * 6;
-  const curAbil = ABILITY_KEYS.map((k) => char.abilities?.[k] ?? 10).join("/");
+  const curAbil = ABILITY_KEYS.map((k) => buy[k] ?? 10).join("/");
   out.push({
     id: "abilities",
     kind: "abilities",
     label: "属性分配（22 点购买）",
     status: points > 0 ? "filled" : "empty",
     detail:
-      "当前 " + curAbil +
+      "购点已用 " + points + "/" + BUY_POINTS + " · 基础 " + curAbil +
       (boostTotal
         ? " · 升级提升 " + boostTotal + " 点（" +
           [boost.allPlus ? boost.allPlus + " 次全体 +1" : "", boost.twoPlus ? boost.twoPlus + " 次两项 +1" : ""].filter(Boolean).join("、") +

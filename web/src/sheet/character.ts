@@ -1,5 +1,14 @@
 import { findBaseItem, BASE_ARMORS } from "../lib/baseitems";
 import type { Entry } from "../data/types";
+import {
+  clampLevel,
+  deriveAbilityScores,
+  normAbilityGrowth,
+  normAbilityScores,
+  reconcileAbilities,
+  type AbilityGrowth,
+  type AbilityScores,
+} from "./leveling";
 
 export type AbilityKey = "str" | "con" | "dex" | "int" | "wis" | "cha";
 
@@ -93,6 +102,23 @@ function normSkillMods(m: SkillMods): SkillMods {
 // 迁移旧存档：补齐新增字段（localStorage 中旧版本保存的角色缺少这些字段）
 export function migrateCharacter(c: Partial<Character>): Character {
   const base = { ...defaultCharacter(), ...(c as Character) };
+  const level = clampLevel(base.level);
+  const rawAbilities = normAbilityScores(base.abilities, { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 });
+  // 属性成长模型的迁移（v0.4.3 起）：
+  //   · 新存档：abilityBase（购点基础）+ abilityGrowth（4/8/… 级的点选）都在，
+  //     最终属性一律**重新推导** —— 这是「导出再导入后 +1/+1 不算」的根因修复；
+  //   · 旧存档：abilities 是含升级提升的最终值，反推出基础值与成长记录，
+  //     数值保持不变，但从此可以在「升级增值管理」里查看 / 调整；
+  //   · 字段被手改坏：clamp 回 8–30，非法等级 / 属性名直接丢弃。
+  const storedBase = (c as { abilityBase?: unknown }).abilityBase;
+  const hasStoredBase = !!storedBase && typeof storedBase === "object" && !Array.isArray(storedBase);
+  const abilityBase = hasStoredBase
+    ? normAbilityScores(storedBase, { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 })
+    : undefined;
+  const abilityGrowth = normAbilityGrowth((c as { abilityGrowth?: unknown }).abilityGrowth);
+  const reconciled = hasStoredBase
+    ? { base: abilityBase as AbilityScores, growth: abilityGrowth, abilities: deriveAbilityScores(abilityBase as AbilityScores, abilityGrowth, level) }
+    : reconcileAbilities(rawAbilities, level, Object.keys(abilityGrowth).length > 0 ? abilityGrowth : undefined);
   // 旧单值「其他」字段 → 自定义条目列表（迁移后归入 customBonuses，面板「其他」只读显示合计）
   const mk = (v?: number): CustomEntry[] => (v ? [{ label: "其他", value: v }] : []);
   const mkDamage = (a?: number, b?: number): CustomEntry[] => {
@@ -149,6 +175,11 @@ export function migrateCharacter(c: Partial<Character>): Character {
   dm.will.other = 0;
   const migrated: Character = {
     ...base,
+    // 等级与属性统一走校验 / 推导：等级收敛到 1–30，属性 = 基础 + 成长（封顶 30）
+    level,
+    abilities: reconciled.abilities,
+    abilityBase: reconciled.base,
+    abilityGrowth: reconciled.growth,
     portraitOriginal: (base as { portraitOriginal?: string | null }).portraitOriginal ?? null,
     portraitCropped: (base as { portraitCropped?: string | null }).portraitCropped ?? null,
     defenseMods: dm,
@@ -252,7 +283,18 @@ export interface Character {
   portraitOriginal?: string | null; // 立绘原图（随人物卡存储；已压缩，不随设置导出）
   portraitCropped?: string | null;  // 立绘裁切图（随人物卡存储）
   level: number;
+  /** 最终基础属性 = abilityBase + 等级成长（封顶 30）；种族加值在渲染/推导时另算 */
   abilities: Record<AbilityKey, number>;
+  /**
+   * 购点基础值（不含升级成长）。22 点购点预算只按这份数值计算。
+   * abilities = abilityBase + 等级成长（见 abilityGrowth），一次性 +1 不再直接写进 abilities。
+   */
+  abilityBase: Record<AbilityKey, number>;
+  /**
+   * 等级升级属性成长记录：键 = 等级（4/8/14/18/24/28），值 = 该级点选的两项属性。
+   * 11/21 级「全部 +1」自动生效，不记录；已解锁但未点选的等级显示为待分配，不预填。
+   */
+  abilityGrowth: AbilityGrowth;
   defenseMods: DefenseMods;
   speedMods: SpeedMods;
   customBonuses: CustomBonuses; // 各面板详情弹窗「自定义」列条目（合计=面板「其他」）
@@ -409,7 +451,7 @@ export function normGlance(raw: Partial<GlanceState> | undefined): GlanceState {
 
 /**
  * 速览备注归一化：数组只留非空字符串。
- * 早期版本（尚未发布）曾把整段手记存成一个字符串 glanceNote。
+ * 早期版本（尚未发布）曾把整段备注存成一个字符串 glanceNote。
  * 只在**存档里根本没有 glanceNotes 字段**时才回落到旧字段 —— 用「数组为空」判断的话，
  * 玩家把备注全删光后旧字符串又会冒出来（实测踩过），删掉的东西不该复活。
  */
@@ -431,6 +473,8 @@ export function defaultCharacter(): Character {
     portraitCropped: null,
     level: 1,
     abilities,
+    abilityBase: { ...abilities },
+    abilityGrowth: {},
     xp: "",
     subraceId: undefined,
     subraceBenefits: {},
@@ -1126,4 +1170,40 @@ export function abilityBuyCost(score: number): number {
 // 已用购点（不含种族加值）；初始数组基准 10 点
 export function buyPointsUsed(abilities: Record<AbilityKey, number>): number {
   return ABILITY_KEYS.reduce((sum, k) => sum + abilityBuyCost(abilities[k]), 0) - 10;
+}
+
+// —— 属性成长模型（购点基础值 + 等级成长）的统一出口 ——
+
+/** 购点预算 / 购点面板使用的数值：不含升级成长 */
+export function purchaseAbilities(c: Character): Record<AbilityKey, number> {
+  return c.abilityBase ?? c.abilities;
+}
+
+/**
+ * 按「购点基础值 + 成长记录 + 当前等级」重算最终属性。
+ * 等级变化、成长记录编辑、导入迁移之后都必须过这里，保证三处口径一致。
+ */
+export function syncAbilityScores(c: Character): Character {
+  const level = clampLevel(c.level);
+  // 基础值一律收敛到 8–30 的整数；缺字段时用 10 兜底（不能用含成长的 abilities 兜底，否则会重复加成）
+  const ten = { str: 10, con: 10, dex: 10, int: 10, wis: 10, cha: 10 };
+  const base = normAbilityScores(c.abilityBase ?? c.abilities, ten);
+  const growth = normAbilityGrowth(c.abilityGrowth);
+  return {
+    ...c,
+    level,
+    abilityBase: base,
+    abilityGrowth: growth,
+    abilities: deriveAbilityScores(base, growth, level),
+  };
+}
+
+/**
+ * 写等级（已含成长重算）：升级只解锁新的成长等级，**不预选**任何两项；
+ * 玩家在升级弹窗或「升级增值管理」里点选后才计入属性。
+ * 降级只让高等级成长暂时不生效，记录仍保留，升回去自动恢复。
+ */
+export function applyCharacterLevel(c: Character, level: number): Character {
+  const lv = clampLevel(level);
+  return syncAbilityScores({ ...c, level: lv });
 }

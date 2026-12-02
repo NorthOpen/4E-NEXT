@@ -7,13 +7,13 @@
 
 import type { Entry } from "../data/types";
 import { isHybridTalentFeat } from "../lib/hybrid";
-import { grantedPowerSlot, setFeatSlot, setPowerSlot, type AbilityKey, type Character, type PowerSlots } from "./character";
+import { applyCharacterLevel, grantedPowerSlot, purchaseAbilities, setFeatSlot, setPowerSlot, syncAbilityScores, type Character, type PowerSlots } from "./character";
 import { paragonAutoPowers, powerSlotCatOf, powerSlotLevels, type Relations } from "./candidates";
 import { parseSubraceInfo } from "../lib/wikirender";
 import { featGrantedPowers, featPrereqClassFeature, featReplacementInfo } from "./featEffects";
 import { hybridPowerPoints, psionicPowerPoints } from "./powerpoints";
 import { featChoiceInfo } from "./proficiency";
-import { xpForLevel } from "./leveling";
+import { abilityBoostCounts, clampLevel, normAbilityGrowth, normAbilityScores, reconcileAbilities, xpForLevel } from "./leveling";
 
 export type PowerCat = "atWill" | "encounter" | "daily" | "utility";
 
@@ -33,9 +33,20 @@ export function applyPowerPick(char: Character, cat: PowerCat, index: number, id
   return { ...char, powerSlots, ...(rec !== undefined ? { powerPoints: rec } : {}) };
 }
 
-/** 属性分配落子：只写基础值（char.abilities 是购点基础值，种族加值在渲染时另算）。 */
-export function applyAbilityScores(char: Character, abilities: Record<AbilityKey, number>): Character {
-  return { ...char, abilities: { ...char.abilities, ...abilities } };
+/**
+ * 属性分配落子（AI / 引导共用）。
+ *
+ * AI 给出的是「含升级提升的最终值」。这里统一折回成长模型：
+ *   · 已有成长记录 → 从最终值里扣掉成长，得到购点基础值；
+ *   · 还没有记录且当前等级确有「两个 +1」→ 反推一份成长记录，避免面板里少算；
+ *   · 最终属性始终 = 基础值 + 成长，数值与 AI 给出的保持一致（封顶 30）。
+ */
+export function applyAbilityScores(char: Character, abilities: Record<string, number>): Character {
+  const normalized = normAbilityScores(abilities, purchaseAbilities(char));
+  const existing = normAbilityGrowth(char.abilityGrowth);
+  const hasGrowth = Object.keys(existing).length > 0 || abilityBoostCounts(char.level).twoPlus === 0;
+  const rec = reconcileAbilities(normalized, char.level, hasGrowth ? existing : undefined);
+  return syncAbilityScores({ ...char, abilities: rec.abilities, abilityBase: rec.base, abilityGrowth: rec.growth });
 }
 
 export interface FeatPickOutcome {
@@ -193,15 +204,16 @@ export function applyRacePick(char: Character, race: Entry, allRaces: Entry[]): 
 
 /**
  * 改等级（与人物页 setLevel 同一套结果）：写等级与 XP、低于 11/21 级时清掉典范/传奇、重算灵能点。
- * 人物页那份还会重置面板里的升级提升计数（组件内状态），那一项与 AI 页无关。
+ * 属性成长也在这里一起重算：升级只解锁新的成长等级，降级只让高等级成长暂不生效。
  */
 export function applyLevel(char: Character, level: number, maps: EntryMaps): Character {
-  const lv = Math.max(0, Math.min(30, level));
+  const lv = clampLevel(level);
   const belowParagon = lv < 11;
+  // 等级变化时先按成长模型重算属性（升级只解锁等级，降级保留记录但不生效）
+  const leveled = applyCharacterLevel(char, lv);
   const next: Character = {
-    ...char,
-    level: lv,
-    xp: lv === 0 ? "0" : String(xpForLevel(lv)),
+    ...leveled,
+    xp: String(xpForLevel(lv)),
     powerSlots: belowParagon ? dropGrantedPowers(char.powerSlots, char.paragonGrantedPowerIds ?? []) : char.powerSlots,
     paragonPathId: belowParagon ? undefined : char.paragonPathId,
     paragonGrantedPowerIds: belowParagon ? [] : char.paragonGrantedPowerIds,

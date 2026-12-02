@@ -24,7 +24,8 @@ export type SheetPanelId =
   | "equipment"
   | "money"
   | "rituals"
-  | "theme";
+  | "theme"
+  | "note";
 
 /** 顶部区锚板块（角色信息、角色数值）：只能放在顶部区，且永远排在顶部区最前，不能搬到左/右栏。 */
 export const TOP_PANEL_IDS: SheetPanelId[] = ["info", "stats"];
@@ -71,6 +72,9 @@ export const SHEET_PANELS: SheetPanelMeta[] = [
   { id: "money", label: "金钱", icon: "payments", hint: "收入、花销与余额" },
   { id: "rituals", label: "仪式", icon: "auto_stories", hint: "仪式魔法与武术奥义" },
   { id: "theme", label: "主题", icon: "category", hint: "主题特性与专属威能" },
+  // 备注与速览页最底部的「备注」是同一份数据（Character.glanceNotes），
+  // 放在板块清单里，用户就能把它拖到车卡页上顺手的位置。
+  { id: "note", label: "备注", icon: "notes", hint: "随手记的条件、临时加值与现场裁定（与速览页共用）" },
 ];
 
 export const SHEET_PANEL_IDS: SheetPanelId[] = SHEET_PANELS.map((p) => p.id);
@@ -93,7 +97,9 @@ export interface SheetPanelGroup {
 }
 
 export const SHEET_PANEL_GROUPS: SheetPanelGroup[] = [
-  { id: "base", label: "人物", icon: "person", panels: ["info", "stats"] },
+  // 备注跟着「人物」走：它是这张卡自己的速记，和立绘、数值一样属于「我这个人」，
+  // 而不是装备 / 威能那样的条目清单。
+  { id: "base", label: "人物", icon: "person", panels: ["info", "stats", "note"] },
   { id: "combat", label: "战斗", icon: "swords", panels: ["hit", "damage"] },
   { id: "ability", label: "能力", icon: "bolt", panels: ["powers", "feats", "skills"] },
   { id: "origin", label: "出身", icon: "school", panels: ["race", "class", "paragon", "epic", "theme"] },
@@ -134,19 +140,38 @@ export interface SheetLayoutConfig {
   single: SheetPanelId[];
   /** 双栏布局：顶部区、左栏、右栏各自的板块顺序 */
   double: Record<SheetLayoutZone, SheetPanelId[]>;
+  /**
+   * 这份摆放的结构版本（由 normalizeSheetLayout 写入，调用方不用自己维护）。
+   * 新增板块要「补进用户已经存下来的摆放」时，靠它区分「老缓存」与「用户后来自己拖出来的现状」：
+   * 只有版本更老的缓存才做一次性迁移，迁移完写的版本号保证用户之后的拖动不会被反复覆盖。
+   */
+  rev?: number;
 }
 
-/** 默认摆放：顶部「角色信息 | 角色数值 | 命中 | 伤害」（命中/伤害在锚板块之下），左栏威能/专长/技能/种族/职业/典范/天命，右栏装备/金钱/仪式/主题 */
+/** 默认摆放：顶部「角色信息 | 角色数值 | 命中 | 伤害」（命中/伤害在锚板块之下），左栏威能/专长/技能/种族/职业/典范/天命，右栏装备/金钱/仪式/主题，备注垫在最末 */
 export const DEFAULT_SHEET_LAYOUT: SheetLayoutConfig = {
-  single: ["info", "stats", "hit", "damage", "race", "class", "paragon", "epic", "skills", "powers", "feats", "equipment", "money", "rituals", "theme"],
+  single: ["info", "stats", "hit", "damage", "race", "class", "paragon", "epic", "skills", "powers", "feats", "equipment", "money", "rituals", "theme", "note"],
   double: {
     top: ["info", "stats", "hit", "damage"],
     left: ["powers", "feats", "skills", "race", "class", "paragon", "epic"],
-    right: ["equipment", "money", "rituals", "theme"],
+    right: ["equipment", "money", "rituals", "theme", "note"],
   },
 };
 
 const SHEET_LAYOUT_KEY = "4enext.sheetLayout.v1";
+
+/**
+ * 摆放结构的版本号：新增板块的「补位规则」改变时 +1（不换缓存键，免得把用户的自定义摆放整份清掉）。
+ *   1（隐含，没有这个字段）= 备注刚上线，缺项统一补到左栏末尾；
+ *   2 = 备注改成贴着主题收尾（见 PANEL_AFTER），并把老缓存里落在别处的备注搬回来。
+ */
+const LAYOUT_REV = 2;
+
+/**
+ * 新增板块的落位参照：板块缺项时贴在这块后面，而不是一律塞到左栏末尾。
+ * 备注是整页的收尾，默认跟在「主题」下面（右栏最末），和速览页把它放在最底部是一个意思。
+ */
+const PANEL_AFTER: Partial<Record<SheetPanelId, SheetPanelId>> = { note: "theme" };
 
 function defaultLayout(): SheetLayoutConfig {
   return { single: [...DEFAULT_SHEET_LAYOUT.single], double: { top: [...DEFAULT_SHEET_LAYOUT.double.top], left: [...DEFAULT_SHEET_LAYOUT.double.left], right: [...DEFAULT_SHEET_LAYOUT.double.right] } };
@@ -166,12 +191,23 @@ function takeIds(raw: unknown, seen: Set<SheetPanelId>): SheetPanelId[] {
   return out;
 }
 
+/** 把板块插到 anchor 所在栏里、紧挨着 anchor 之后（anchor 不在双栏里就收到右栏末尾）。 */
+function insertAfter(double: Record<SheetLayoutZone, SheetPanelId[]>, id: SheetPanelId, anchor: SheetPanelId): void {
+  for (const z of DOUBLE_ZONES) double[z] = double[z].filter((x) => x !== id);
+  const zone = DOUBLE_ZONES.find((z) => double[z].includes(anchor));
+  if (!zone) {
+    double.right.push(id);
+    return;
+  }
+  double[zone].splice(double[zone].indexOf(anchor) + 1, 0, id);
+}
+
 /**
  * 归一化：任何来源（本地缓存、拖动结果）都过一遍这里。
  * 单栏是一份完整清单，双栏是另一份——两边的去重集合必须分开算，
  * 否则「单栏先吃掉了全部 id」会把双栏清空（拖动一次就丢光整栏）。
  * 每份清单都保证每个板块恰好出现一次：拖丢板块比顺序不对更让用户困惑。
- * 新版本新增的板块会追加到单栏末尾与左栏末尾，老存档也能看到它。
+ * 新版本新增的板块会补进老存档：声明了参照的贴着参照放（备注 → 主题），其余追加到单栏 / 左栏末尾。
  */
 export function normalizeSheetLayout(raw: unknown): SheetLayoutConfig {
   const src = raw && typeof raw === "object" ? (raw as Partial<SheetLayoutConfig>) : {};
@@ -211,9 +247,21 @@ export function normalizeSheetLayout(raw: unknown): SheetLayoutConfig {
   place(dbl.right, right);
   // 保证每个板块恰好出现一次：顶部区锚板块缺项补回顶部最前，其余缺项补到左栏末尾。
   for (const id of TOP_PANEL_IDS) if (!seenDouble.has(id)) { top.unshift(id); seenDouble.add(id); }
-  for (const id of SHEET_PANEL_IDS) if (!seenDouble.has(id)) left.push(id);
+  const double: Record<SheetLayoutZone, SheetPanelId[]> = { top, left, right };
+  // 缺项补位：声明了参照板块的贴着那块放（备注 → 主题下方），其余仍补到左栏末尾。
+  for (const id of SHEET_PANEL_IDS) {
+    if (seenDouble.has(id)) continue;
+    seenDouble.add(id);
+    const anchor = PANEL_AFTER[id];
+    // 用 double.left 而不是闭包里的 left：insertAfter 会换掉栏位数组，闭包里的旧引用已经不在版面上了
+    if (anchor) insertAfter(double, id, anchor);
+    else double.left.push(id);
+  }
+  // 老缓存的一次性迁移：备注刚上线时缺项被补在左栏末尾，现在统一收在主题下方。
+  const rev = typeof src.rev === "number" ? src.rev : 0;
+  if (rev < LAYOUT_REV && PANEL_AFTER.note) insertAfter(double, "note", PANEL_AFTER.note);
 
-  return { single, double: { top, left, right } };
+  return { single, double, rev: LAYOUT_REV };
 }
 
 /** 从本地缓存读摆放（没有存档或存档损坏时回落到默认摆放）。 */

@@ -349,6 +349,11 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
     width: calc(100% - 20px);
     max-width: calc(100% - 20px);
   }
+  /* 升级增值管理：每个成长等级一行，手机上收窄到 20px 边距，属性分段自动排 3 列 */
+  md-dialog.sheet-dialog.sheet-dialog-growth {
+    width: calc(100% - 20px);
+    max-width: calc(100% - 20px);
+  }
 
   .card-row { flex-wrap: wrap; gap: 10px; }
   .card-row-main { flex: 1 1 100%; }
@@ -576,8 +581,8 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
   }
   /* md-* 组件内部的输入字号由组件令牌决定，改 font-size 没用，要覆盖令牌 */
   .gl-num-field { --md-outlined-text-field-input-text-size: 16px; }
-  /* 速览备注的编辑框同样是文字输入位，16px 才不触发 iOS 聚焦缩放 */
-  .gl-note-edit { --md-outlined-text-field-input-text-size: 16px; }
+  /* 备注（人物页 / 速览页共用）的编辑框同样是文字输入位，16px 才不触发 iOS 聚焦缩放 */
+  .note-edit { --md-outlined-text-field-input-text-size: 16px; }
   /* 防御加值格的输入框固定 44px 宽，16px 字号写不下两位数，稍微放宽 */
   .def-bonus-item input { width: 52px; }
   /* 混职防御选择：下拉框高度跟着 16px 字号走，避免文字被压扁 */
@@ -822,9 +827,9 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
      （比上面的 .md3-seg 更特异性），窄屏同样按 40dp 放开。 */
   .md3-seg.gl-mode { height: 40px; }
 
-  /* 速览「备注」的手记胶囊：MD3 的 chip 容器是 32dp，拇指点「×」太容易误触到旁边的胶囊，
+  /* 备注胶囊（人物页 / 速览页共用）：MD3 的 chip 容器是 32dp，拇指点「×」太容易误触到旁边的胶囊，
      窄屏按本页的触控目标一起抬到 40px，行距也放宽一点。 */
-  .gl-note-chips {
+  .note-chips {
     --md-assist-chip-container-height: 40px;
     --md-input-chip-container-height: 40px;
     gap: 10px 8px;

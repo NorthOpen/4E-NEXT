@@ -57,8 +57,8 @@ export const LinearProgress = createComponent({ tagName: "md-linear-progress", e
 // 选中项通过 event.target.activeTabIndex 读取。
 export const Tabs = createComponent({ tagName: "md-tabs", elementClass: MdTabs, react: React, events: { onChange: "change" } });
 export const PrimaryTab = createComponent({ tagName: "md-primary-tab", elementClass: MdPrimaryTab, react: React });
-// MD3 Chip（assist / input）与 ChipSet：速览页「备注」用的就是这一族 ——
-// 玩家手动添加的每条手记是一枚 input chip（自带删除按钮），末尾的「添加手记」是一枚 assist chip。
+// MD3 Chip（assist / input）与 ChipSet：速览页与人物页的「备注」用的就是这一族 ——
+// 玩家添加的每条备注是一枚 input chip（自带删除按钮），末尾的「添加备注」是一枚 assist chip。
 // 形状、状态层、焦点环都由官方组件给出，不再自己画胶囊。
 export const ChipSet = createComponent({ tagName: "md-chip-set", elementClass: MdChipSet, react: React });
 export const AssistChip = createComponent({ tagName: "md-assist-chip", elementClass: MdAssistChip, react: React, events: { onClick: "click" } });

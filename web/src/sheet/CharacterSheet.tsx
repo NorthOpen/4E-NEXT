@@ -1,13 +1,13 @@
 import { platform } from "@platform";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { FilledTextField, FilledSelect, SelectOption, TextButton, IconButton, FilledTonalButton, Switch, Tabs, PrimaryTab } from "../components/md";
+import { FilledTextField, FilledSelect, SelectOption, TextButton, IconButton, FilledTonalButton, Switch, Tabs, PrimaryTab, Menu, MenuItem } from "../components/md";
 import { loadCategory, loadRelations } from "../data/loaders";
 import type { Entry } from "../data/types";
 import { FreeMarkToggle } from "./FreeMarkToggle";
-import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, parseRaceAbilities, racialBonus, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry } from "./character";
+import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, parseRaceAbilities, racialBonus, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry, applyCharacterLevel, purchaseAbilities, syncAbilityScores } from "./character";
 import { uid } from "../lib/storage";
-import { LEVELS, levelFromXp, xpForLevel } from "./leveling";
+import { LEVELS, levelFromXp, xpForLevel, clampAbilityScore, clampLevel, deriveAbilityScores, growthSummary, type AbilityGrowth } from "./leveling";
 import { powerSlotLevels, paragonPowerIds } from "./candidates";
 import { applyParagonPick, syncParagonPowers, forgetParagonGrant } from "./transitions";
 import { buildPrereqCtx, checkPrereq } from "./prereq";
@@ -16,6 +16,7 @@ import PowerSlotPicker from "./PowerSlotPicker";
 import FeatSlotPicker from "./FeatSlotPicker";
 import FeatChoiceDialog from "./FeatChoiceDialog";
 import AbilityBoostDialog from "./AbilityBoostDialog";
+import AbilityGrowthDialog from "./AbilityGrowthDialog";
 import PowerReplacementDialog, { type ReplSlotGroup } from "./PowerReplacementDialog";
 import WeaponPalette, { type WeapInfo, implGroup } from "./WeaponPalette";
 import ItemSlotPicker from "./ItemSlotPicker";
@@ -44,22 +45,14 @@ import SheetDialog from "../components/SheetDialog";
 import RitualPicker, { ritualMarketPrice } from "./RitualPicker";
 import { themeStarting, themeStartingPowers, themeExtraPowers, themeOptionalPowers, tierLevel, splitThemeSections, THEME_MECH_START, type ThemeSection } from "./theme";
 import { CustomBonusEditor, OtherLink } from "../components/CustomBonusEditor";
+// 备注胶囊：与速览页最底部的「备注」是同一块组件、同一份数据（Character.glanceNotes）
+import NoteChips from "../components/NoteChips";
 // 灵能点推导：与速览页共用（速览页长休需按同一规则恢复灵能点）
 import { psionicPowerPoints, hybridPowerPoints } from "./powerpoints";
 // 防御推导（装备/职业特性自动加值、AC 属性替换）：与速览页共用同一实现
 import { deriveDefenses, hybridTalentProf, resolvePrimalAspect, runicArtistry, speedInfo } from "./defense";
 
 const ABILITIES: AbilityKey[] = ["str", "con", "dex", "int", "wis", "cha"];
-
-/**
- * 给若干项**基础**属性各 +1（封顶 30），返回新对象、不改入参。
- * 升级时的「两个 +1」与「全部 +1」共用（见 bumpLevel / confirmAbilityBoost）。
- */
-function boostAbilities(base: Record<AbilityKey, number>, keys: AbilityKey[]): Record<AbilityKey, number> {
-  const out = { ...base };
-  for (const k of keys) out[k] = Math.min(30, out[k] + 1);
-  return out;
-}
 
 // 元素裔「元素显能」的 13 个可选之魂（单选互斥，仅授予所选之魂的遭遇威能）
 const GENASI_SOULS = ["大地之魂", "烈火之魂", "风暴之魂", "流水之魂", "狂风之魂", "腐蚀之魂", "焦炭之魂", "瘟疫之魂", "虚空之魂", "灰烬之魂", "岩浆之魂", "流砂之魂", "皓日之魂"];
@@ -4349,16 +4342,20 @@ function DefenseDetailDialog(props: {
 // 属性详情弹窗：逐项展示每项属性的构成（基础值 + 种族加成）与调整值，风格仿照「抵御」详情弹窗
 function AbilityDetailDialog(props: {
   abilities: Record<AbilityKey, number>;
+  /** 购点基础值（不含升级成长） */
+  purchase: Record<AbilityKey, number>;
   bonus: Partial<Record<AbilityKey, number>>;
   effective: Record<AbilityKey, number>;
   mods: Record<AbilityKey, number>;
   raceName?: string;
   onClose: () => void;
 }) {
-  const { abilities, bonus, effective, mods, raceName, onClose } = props;
+  const { abilities, purchase, bonus, effective, mods, raceName, onClose } = props;
   type Row = { label: string; value: string; auto?: boolean };
   const blocks: { key: AbilityKey; score: number; mod: string; rows: Row[] }[] = ABILITIES.map((k) => {
-    const rows: Row[] = [{ label: "基础", value: String(abilities[k]), auto: true }];
+    const rows: Row[] = [{ label: "购点基础", value: String(purchase[k]), auto: true }];
+    const growth = abilities[k] - purchase[k];
+    if (growth > 0) rows.push({ label: "升级成长", value: "+" + growth });
     const b = bonus[k];
     if (b) rows.push({ label: `种族加成（${raceName ?? "种族"}）`, value: "+" + b });
     rows.push({ label: "调整值", value: fmtMod(mods[k]), auto: true });
@@ -5111,15 +5108,20 @@ export default function CharacterSheet({
   }
 
   const [abilityMode, setAbilityMode] = useState<"free" | "buy">("free");
-  const [boostUsed, setBoostUsed] = useState(0);
   // 升级属性成长弹窗（见 AbilityBoostDialog）：只由等级「＋」触发。
-  // before/after 都是**基础值**（不含种族加值），加值在升级的同一次 setChar 里写入。
+  // before/after 都是**最终基础值**（含成长、不含种族加值），加值由成长记录统一推导。
   const [boostDialog, setBoostDialog] = useState<null | {
     kind: "two" | "all";
     level: number;
     before: Record<AbilityKey, number>;
     after: Record<AbilityKey, number>;
+    initialPicks: AbilityKey[];
   }>(null);
+  // 升级增值管理（见 AbilityGrowthDialog）：属性面板的胶囊按钮 / 升级弹窗都能打开
+  const [growthOpen, setGrowthOpen] = useState(false);
+  // 种族「+2 任选一项」与分配方式的 Material 菜单
+  const [raceChoiceOpen, setRaceChoiceOpen] = useState(false);
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
   // 等级框的直接输入草稿：null 表示没有在编辑，显示当前等级
   const [levelDraft, setLevelDraft] = useState<string | null>(null);
   // Esc 放弃本次输入：blur 会同步跑提交逻辑，闭包里的 levelDraft 还是旧值，用 ref 明确拦一下
@@ -5829,7 +5831,15 @@ export default function CharacterSheet({
     [classEntry, classEntry2]
   );
   const levelInfo = useMemo(() => (char.level >= 1 ? LEVELS[char.level - 1] : undefined), [char.level]);
-  const isBoostLevel = levelInfo?.abilityBoost === "两个 +1";
+  // 升级属性成长：已分配 / 应得 / 待分配（属性面板胶囊按钮与摘要用）
+  const growthState = useMemo(() => growthSummary(char.abilityGrowth, char.level), [char.abilityGrowth, char.level]);
+  const purchaseScores = useMemo(() => purchaseAbilities(char), [char.abilityBase, char.abilities]);
+  // 种族固定加值 / 可选项（+2 任选一项）
+  const raceFixedPicks = raceInfo
+    ? [...(raceInfo.one ? [raceInfo.one] : []), ...(raceInfo.two.length === 1 ? raceInfo.two : [])]
+    : [];
+  const racePickOptions = raceInfo && raceInfo.two.length > 1 ? raceInfo.two : [];
+  const raceChosen = char.raceAbility2Choice ?? raceInfo?.two[0];
   // 技能详情弹窗的构成数据（与技能面板 total 计算口径一致）
   const skillDetailBlocks = useMemo(
     () => SKILL_TABLE.map((s) => {
@@ -6279,18 +6289,17 @@ export default function CharacterSheet({
 
   /**
    * 写等级（连同 XP、典范/传奇与灵能点）。
-   * abilities 只在「全部 +1」升级时传入 —— 加值必须和等级在同一次 setChar 里落，
-   * 拆成两次更新既多一次无谓重渲染，也容易在中间态里读到对不上的等级/属性。
+   * 属性不再直接 +1：等级变化统一走 applyCharacterLevel（成长模型会重算基础值 + 成长）。
+   * 升级跨过 4/8/14/18/24/28 级时，applyCharacterLevel 会给未分配的新等级补默认两项。
    */
-  function setLevel(v: number, abilities?: Record<AbilityKey, number>) {
-    const lv = Math.max(0, Math.min(30, v));
-    if (lv >= 1 && LEVELS[lv - 1].abilityBoost === "两个 +1") setBoostUsed(0);
+  function setLevel(v: number) {
+    const lv = clampLevel(v);
+    if (lv === char.level) return;
     setChar((p) => {
+      const leveled = applyCharacterLevel(p, lv);
       const next: Character = {
-        ...p,
-        ...(abilities ? { abilities } : null),
-        level: lv,
-        xp: lv === 0 ? "0" : String(xpForLevel(lv)),
+        ...leveled,
+        xp: String(xpForLevel(lv)),
         paragonPathId: lv < 11 ? undefined : p.paragonPathId,
         epicDestinyId: lv < 21 ? undefined : p.epicDestinyId,
         powerPoints: hybridPowerPoints(p, resolveClassId, resolvePowerId) ?? psionicPowerPoints(p.classId, lv) ?? p.powerPoints,
@@ -6303,33 +6312,55 @@ export default function CharacterSheet({
   /**
    * 等级「＋」：升级到带属性成长的等级（4/8/11/14/18/21/24/28）时给出提示或选择弹窗。
    * 需求：只有用加减按钮升级才触发；在等级框里直接输入、改经验、切卡/导入、AI 落子都不触发。
+   * 「两个 +1」不预选任何属性，由玩家在弹窗里点选后才写进成长记录。
    */
   function bumpLevel() {
     const next = Math.min(30, char.level + 1);
     if (next === char.level) return;
     const info = LEVELS[next - 1];
     const before = { ...char.abilities };
-    if (info.abilityBoost === "全部 +1") {
-      // 六项无条件 +1：直接落进属性，弹窗只负责把结果摊给玩家看
-      const after = boostAbilities(before, ABILITIES);
-      setLevel(next, after);
-      setBoostDialog({ kind: "all", level: next, before, after });
-      return;
-    }
+    const after = deriveAbilityScores(purchaseAbilities(char), char.abilityGrowth, next);
     setLevel(next);
     if (info.abilityBoost === "两个 +1") {
-      setBoostDialog({ kind: "two", level: next, before, after: before });
+      setBoostDialog({ kind: "two", level: next, before, after, initialPicks: char.abilityGrowth?.[next] ?? [] });
+    } else if (info.abilityBoost === "全部 +1") {
+      setBoostDialog({ kind: "all", level: next, before, after, initialPicks: [] });
     }
   }
 
-  /** 两项 +1 弹窗的「确定」：选中的两项各 +1，并同步购点面板的「提升 x/2」计数 */
+  /** 两项 +1 弹窗的「确定」：把选择写进成长记录，属性由成长模型统一重算 */
   function confirmAbilityBoost(picks: AbilityKey[]) {
-    if (picks.length > 0) setChar((p) => ({ ...p, abilities: boostAbilities(p.abilities, picks) }));
-    if (picks.length === 2) setBoostUsed(2);
+    const target = boostDialog;
+    if (!target) return;
+    if (picks.length > 0) {
+      setChar((p) => syncAbilityScores({ ...p, abilityGrowth: { ...(p.abilityGrowth ?? {}), [target.level]: picks.slice(0, 2) } }));
+    }
     setBoostDialog(null);
   }
 
-  /** 等级框直接输入：只改等级，不弹属性提升提示（需求里明确排除这条路径） */
+  /** 升级增值管理：点选/取消某个已解锁等级的一项属性（函数式合并，连续点选不会互相覆盖） */
+  function toggleAbilityGrowth(level: number, key: AbilityKey) {
+    const lv = clampLevel(level);
+    if (lv > char.level) return; // 校验：未解锁等级只读
+    setChar((p) => {
+      const cur = p.abilityGrowth?.[lv] ?? [];
+      let next: AbilityKey[];
+      if (cur.includes(key)) {
+        next = cur.filter((x) => x !== key);
+      } else {
+        if (cur.length >= 2) return p;
+        // 校验：最终属性封顶 30
+        if (deriveAbilityScores(purchaseAbilities(p), p.abilityGrowth, p.level)[key] >= 30) return p;
+        next = [...cur, key];
+      }
+      const growth: AbilityGrowth = { ...(p.abilityGrowth ?? {}) };
+      if (next.length > 0) growth[lv] = next;
+      else delete growth[lv];
+      return syncAbilityScores({ ...p, abilityGrowth: growth });
+    });
+  }
+
+  /** 等级框直接输入：只改等级，不弹属性提升提示（需求里明确排除这条路径）；数值收敛到 1–30 */
   function commitLevelDraft() {
     if (levelDraft === null) return;
     const cancelled = levelEditCancelled.current;
@@ -6337,7 +6368,7 @@ export default function CharacterSheet({
     const n = parseInt(levelDraft, 10);
     setLevelDraft(null);
     if (cancelled || Number.isNaN(n)) return;
-    const lv = Math.max(0, Math.min(30, n));
+    const lv = clampLevel(n);
     if (lv !== char.level) setLevel(lv);
   }
 
@@ -6346,7 +6377,8 @@ export default function CharacterSheet({
     if (!Number.isNaN(n) && n >= 0) {
       const info = levelFromXp(n);
       setChar((p) => {
-        const next: Character = { ...p, xp: v, level: info.level, paragonPathId: info.level < 11 ? undefined : p.paragonPathId };
+        const leveled = applyCharacterLevel(p, info.level);
+        const next: Character = { ...leveled, xp: v, paragonPathId: info.level < 11 ? undefined : p.paragonPathId };
         // 与等级框同一套典范清理 / 补齐
         return info.level < 11 ? applyParagonPick(next, undefined, { relations, powerById: powerMap }) : syncParagonPowers(next, powerMap);
       });
@@ -6357,9 +6389,9 @@ export default function CharacterSheet({
 
   function applyPreset(values: number[]) {
     setChar((prev) => {
-      const next = { ...prev.abilities };
+      const next = { ...purchaseAbilities(prev) };
       presetOrder.forEach((k, idx) => { next[k] = values[idx]; });
-      return { ...prev, abilities: next };
+      return syncAbilityScores({ ...prev, abilityBase: next });
     });
     setBuyPresetOpen(false);
   }
@@ -6417,14 +6449,13 @@ export default function CharacterSheet({
   }
 
   function setAbility(k: AbilityKey, v: number) {
-    const clamped = Math.min(30, Math.max(8, v));
-    const old = char.abilities[k];
-    setChar((prev) => ({ ...prev, abilities: { ...prev.abilities, [k]: clamped } }));
-    if (abilityMode === "buy") {
-      // 18 以上只能由升级 +1 提供：计为已用的升级提升次数
-      if (clamped > old && old >= 18) setBoostUsed((u) => Math.min(2, u + 1));
-      if (clamped < old && clamped >= 18) setBoostUsed((u) => Math.max(0, u - 1));
-    }
+    // 属性面板的 ± 改的是**购点基础值**；升级提升由 growth 记录单独累加，
+    // 所以这里不会把 +1 又算进购点预算，也不会和升级成长互相覆盖。
+    const clamped = clampAbilityScore(v);
+    setChar((prev) => {
+      const base = { ...purchaseAbilities(prev), [k]: clamped };
+      return syncAbilityScores({ ...prev, abilityBase: base });
+    });
   }
 
   // 技能条勾选：自由切换受训，不受职业技能数量上限约束；与职业技能列表双向同步
@@ -6676,14 +6707,14 @@ export default function CharacterSheet({
               <div className="field" data-guide="level">
                 <span className="field-label">等级</span>
                 <div className="stepper">
-                  <button type="button" className="step" onClick={() => setLevel(char.level - 1)} title="降低一级">−</button>
-                  {/* 等级可直接输入：这条路径只改等级，不弹属性提升提示（需求明确排除） */}
+                  <button type="button" className="step" onClick={() => setLevel(char.level - 1)} disabled={char.level <= 1} title={char.level <= 1 ? "等级最低为 1" : "降低一级"}>−</button>
+                  {/* 等级可直接输入：这条路径只改等级，不弹属性提升提示（需求明确排除）；提交时收敛到 1–30 */}
                   <input
                     className="level-input"
                     type="text"
                     inputMode="numeric"
-                    aria-label="等级（可直接输入 0–30）"
-                    title="点击可直接输入等级；直接输入不会弹出属性提升提示"
+                    aria-label="等级（可直接输入 1–30）"
+                    title="点击可直接输入等级（1–30）；直接输入不会弹出属性提升提示"
                     value={levelDraft ?? String(char.level)}
                     onChange={(e) => {
                       levelEditCancelled.current = false;
@@ -6705,7 +6736,7 @@ export default function CharacterSheet({
                       }
                     }}
                   />
-                  <button type="button" className="step" onClick={bumpLevel} title="提升一级">+</button>
+                  <button type="button" className="step" onClick={bumpLevel} disabled={char.level >= 30} title={char.level >= 30 ? "等级最高为 30" : "提升一级"}>+</button>
                 </div>
               </div>
             )}
@@ -6791,51 +6822,144 @@ export default function CharacterSheet({
           <div className="mini-block" data-guide="abilities">
             <div className="mb-head">
               <span className="mb-label">属性</span>
-              <button type="button" className="def-detail-btn" onClick={() => setAbilityDetailOpen(true)} title="查看每项属性的基础值与种族加成构成">查看详情</button>
+              <button type="button" className="def-detail-btn" onClick={() => setAbilityDetailOpen(true)} title="查看每项属性的购点基础、种族与升级成长构成">查看详情</button>
             </div>
-            <div className="ability-actions-row">
-              <span className="ability-actions-left">
-                <label className="buy-switch" data-guide="buy" title="22 购点法：起始 8、10、10、10、10、10">
-                  <span>购点</span>
-                  <Switch selected={abilityMode === "buy"} onChange={(e) => setAbilityMode((e.target as any).selected ? "buy" : "free")} />
-                </label>
-              </span>
-              {abilityMode === "buy" && (isBoostLevel || boostUsed > 0 ? (
-                <span className="buy-badge">提升 {boostUsed}/2</span>
-              ) : (
-                <button type="button" className={buyPointsUsed(char.abilities) > BUY_POINTS ? "buy-badge clickable over" : "buy-badge clickable"} onClick={() => setBuyPresetOpen(true)} title="点击选择常用购点组合">
-                  购点 {BUY_POINTS - buyPointsUsed(char.abilities)}/{BUY_POINTS}
-                </button>
-              ))}
-            </div>
-            {raceInfo && (raceInfo.one || raceInfo.two.length > 0) && (
-              <div className="race-bonus-inline">
-                <span className="race-bonus">种族加成：</span>
-                {raceInfo.one && <span className="rb-item">+2 {ABILITY_LABELS[raceInfo.one].zh}</span>}
-                {raceInfo.two.length === 1 && <span className="rb-item">+2 {ABILITY_LABELS[raceInfo.two[0]].zh}</span>}
-                {raceInfo.two.length > 1 && mode === "render" && <span className="rb-item">+2 {ABILITY_LABELS[char.raceAbility2Choice ?? raceInfo.two[0]].zh}</span>}
-                {raceInfo.two.length > 1 && mode === "edit" && (
-                  <span className="rb-choice">
-                    <span className="rb-item">+2</span>
-                    <select className="rb-select" value={char.raceAbility2Choice ?? raceInfo.two[0]} onChange={(e) => setChar({ ...char, raceAbility2Choice: e.target.value as AbilityKey })}>
-                      {raceInfo.two.map((k) => <option key={k} value={k}>{ABILITY_LABELS[k].zh}</option>)}
-                    </select>
+            {/* 属性工具条：分配 / 种族 / 升级增值 三个等宽单元，共用一条表面与分隔线 */}
+            <div className="attr-toolbar-wrap">
+              <div className="attr-toolbar" role="group" aria-label="属性设置">
+              <div className="attr-cell-slot">
+                <div className={"attr-cell attr-mode-cell" + (abilityMode === "buy" ? " active" : "")}>
+                  <button
+                    type="button"
+                    id="attr-mode-cell"
+                    className="attr-mode-main"
+                    data-guide="buy"
+                    aria-haspopup="menu"
+                    aria-expanded={modeMenuOpen}
+                    onClick={() => { setRaceChoiceOpen(false); setModeMenuOpen(true); }}
+                  >
+                    <span className="attr-cell-label">
+                      <span className={"attr-cell-dot" + (abilityMode === "buy" ? " on" : "")} aria-hidden="true" />
+                      购点
+                    </span>
+                    <span className={"attr-cell-value" + (abilityMode === "buy" && buyPointsUsed(purchaseScores) > BUY_POINTS ? " over" : "")}>
+                      {abilityMode === "free" ? "自由" : (BUY_POINTS - buyPointsUsed(purchaseScores)) + "/" + BUY_POINTS}
+                    </span>
+                    <span className="material-symbols-outlined attr-cell-mark" aria-hidden="true">arrow_drop_down</span>
+                  </button>
+                  {abilityMode === "buy" && mode === "edit" && (
+                    <button type="button" className="attr-shortcut" onClick={() => setBuyPresetOpen(true)} title="快捷购点">
+                      <span className="material-symbols-outlined" aria-hidden="true">bolt</span>
+                      快捷购点
+                    </button>
+                  )}
+                </div>
+                <Menu anchor="attr-mode-cell" positioning="popover" quick open={modeMenuOpen} onClosed={() => setModeMenuOpen(false)}>
+                  <MenuItem onClick={() => { setAbilityMode("free"); setModeMenuOpen(false); }}>
+                    <span slot="headline">自由分配</span>
+                    {abilityMode === "free" && <span slot="trailing-supporting-text" className="material-symbols-outlined attr-menu-check" aria-hidden="true">check</span>}
+                  </MenuItem>
+                  <MenuItem onClick={() => { setAbilityMode("buy"); setModeMenuOpen(false); }}>
+                    <span slot="headline">22 点购点</span>
+                    {abilityMode === "buy" && <span slot="trailing-supporting-text" className="material-symbols-outlined attr-menu-check" aria-hidden="true">check</span>}
+                  </MenuItem>
+                </Menu>
+              </div>
+
+              <div className="attr-cell-slot">
+                <button
+                  type="button"
+                  className="attr-cell"
+                  title="升级增值管理"
+                  aria-label="升级增值管理"
+                  onClick={() => { setModeMenuOpen(false); setRaceChoiceOpen(false); setGrowthOpen(true); }}
+                >
+                  <span className="attr-cell-label">
+                    <span
+                      className={"attr-cell-dot" + (growthState.pending > 0 ? " pending" : growthState.assigned > 0 ? " on" : "")}
+                      aria-hidden="true"
+                    />
+                    <span>升级增值管理</span>
                   </span>
+                  <span className={"attr-cell-value" + (growthState.pending > 0 ? " pending" : growthState.assigned > 0 ? " assigned" : "")}>
+                    {growthState.expected === 0
+                      ? "—"
+                      : growthState.pending > 0
+                        ? "待分配 " + growthState.pending
+                        : "已分配 " + growthState.assigned}
+                  </span>
+                  <span className="material-symbols-outlined attr-cell-mark" aria-hidden="true">chevron_right</span>
+                </button>
+              </div>
+
+              <div className="attr-cell-slot">
+                {racePickOptions.length > 0 && mode === "edit" ? (
+                  <>
+                    <button
+                      type="button"
+                      id="race-ability-choice"
+                      className="attr-cell race"
+                      aria-haspopup="menu"
+                      aria-expanded={raceChoiceOpen}
+                      onClick={() => { setModeMenuOpen(false); setRaceChoiceOpen(true); }}
+                    >
+                      <span className="attr-cell-label">种族</span>
+                      <span className="attr-cell-value">{ABILITY_LABELS[raceChosen ?? racePickOptions[0]].zh} +2</span>
+                      <span className="material-symbols-outlined attr-cell-mark" aria-hidden="true">arrow_drop_down</span>
+                    </button>
+                    <Menu anchor="race-ability-choice" positioning="popover" quick open={raceChoiceOpen} onClosed={() => setRaceChoiceOpen(false)}>
+                      {racePickOptions.map((k) => (
+                        <MenuItem key={k} onClick={() => { setChar({ ...char, raceAbility2Choice: k }); setRaceChoiceOpen(false); }}>
+                          <span slot="headline">{ABILITY_LABELS[k].zh} +2</span>
+                          {(char.raceAbility2Choice ?? racePickOptions[0]) === k && (
+                            <span slot="trailing-supporting-text" className="material-symbols-outlined attr-menu-check" aria-hidden="true">check</span>
+                          )}
+                        </MenuItem>
+                      ))}
+                    </Menu>
+                  </>
+                ) : (
+                  <div
+                    className={"attr-cell static race" + (raceFixedPicks.length === 0 && racePickOptions.length === 0 ? " muted" : "")}
+                    title={
+                      racePickOptions.length > 0 && raceChosen
+                        ? ABILITY_LABELS[raceChosen].zh + " +2"
+                        : raceFixedPicks.length > 0
+                          ? raceFixedPicks.map((k) => ABILITY_LABELS[k].zh + " +2").join(" · ")
+                          : undefined
+                    }
+                  >
+                    <span className="attr-cell-label">种族</span>
+                    <span className="attr-cell-value">
+                      {racePickOptions.length > 0
+                        ? ABILITY_LABELS[raceChosen ?? racePickOptions[0]].zh + " +2"
+                        : raceFixedPicks.length > 0
+                          ? raceFixedPicks.map((k) => ABILITY_LABELS[k].zh + " +2").join(" · ")
+                          : "未选择"}
+                    </span>
+                  </div>
                 )}
               </div>
-            )}
+              </div>
+            </div>
             <div className="ability-table">
-              {ABILITIES.map((k) => (
-                <div className="ability-col" key={k}>
-                  <div className="ac-head">{ABILITY_LABELS[k].zh} <span className="ac-en">{ABILITY_LABELS[k].en}</span></div>
-                  <div className="ac-body"><span className="ac-score">{effectiveAbilities[k]}</span><span className="ac-mod">{fmtMod(stats.mods[k])}</span></div>
-                  <div className="ac-step">
-                    <button type="button" className="step" onClick={() => setAbility(k, char.abilities[k] - 1)}>−</button>
-                    <button type="button" className="step" onClick={() => setAbility(k, char.abilities[k] + 1)}>+</button>
+              {ABILITIES.map((k) => {
+                const growth = char.abilities[k] - purchaseScores[k];
+                return (
+                  <div className="ability-col" key={k}>
+                    <div className="ac-head">{ABILITY_LABELS[k].zh}<span className="ac-en">{ABILITY_LABELS[k].en}</span></div>
+                    <div className="ac-body"><span className="ac-score">{effectiveAbilities[k]}</span><span className="ac-mod">{fmtMod(stats.mods[k])}</span></div>
+                    <div className="ac-step">
+                      <button type="button" className="step" aria-label={"降低" + ABILITY_LABELS[k].zh} onClick={() => setAbility(k, purchaseScores[k] - 1)}>−</button>
+                      <button type="button" className="step" aria-label={"提高" + ABILITY_LABELS[k].zh} onClick={() => setAbility(k, purchaseScores[k] + 1)}>+</button>
+                    </div>
+                    <div className="ac-tags">
+                      {bonus[k] ? <span className="ac-tag race">种族 +{bonus[k]}</span> : null}
+                      {growth > 0 ? <span className="ac-tag growth">升级 +{growth}</span> : null}
+                    </div>
                   </div>
-                  {bonus[k] ? <div className="ac-note">基础 {char.abilities[k]} +2</div> : null}
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -8302,6 +8426,18 @@ export default function CharacterSheet({
       </section>
     </>
   );
+  // 备注：与速览页「备注」共用同一份数据，两边写下的内容互相可见。
+  // 板块本身只给标题与胶囊，不写空态说明 —— 末尾那枚「＋ 添加备注」就是入口。
+  const noteCol = (
+    <>
+      <section className="block note-block" data-guide="note">
+        <div className="block-head">
+          <h3 className="block-title">备注</h3>
+        </div>
+        <NoteChips char={char} setChar={setChar} />
+      </section>
+    </>
+  );
   const featsCol = (
     <>
       <section className="block feats-block" data-guide="feat-slots">
@@ -8409,6 +8545,7 @@ export default function CharacterSheet({
     money: moneyCol,
     rituals: ritualsCol,
     theme: themeCol,
+    note: noteCol,
   };
   const panelNode = (id: SheetPanelId) => <Fragment key={id}>{panelNodes[id]}</Fragment>;
 
@@ -8714,6 +8851,7 @@ return (
       {abilityDetailOpen && (
         <AbilityDetailDialog
           abilities={char.abilities}
+          purchase={purchaseScores}
           bonus={bonus}
           effective={effectiveAbilities}
           mods={stats.mods}
@@ -8795,8 +8933,20 @@ return (
           before={boostDialog.before}
           after={boostDialog.after}
           racial={bonus}
+          initialPicks={boostDialog.initialPicks}
           onConfirm={confirmAbilityBoost}
+          onManage={() => { setBoostDialog(null); setGrowthOpen(true); }}
           onDismiss={() => setBoostDialog(null)}
+        />
+      )}
+      {growthOpen && (
+        <AbilityGrowthDialog
+          level={char.level}
+          base={purchaseScores}
+          growth={char.abilityGrowth}
+          editable={mode === "edit"}
+          onToggle={toggleAbilityGrowth}
+          onClose={() => setGrowthOpen(false)}
         />
       )}
       {alignmentOpen && (
@@ -8943,7 +9093,7 @@ return (
         />
       )}
       {buyPresetOpen && (
-        <SheetDialog open headline="快速购点（22 点预设）" onClose={() => setBuyPresetOpen(false)}>
+        <SheetDialog open headline="快捷购点（22 点预设）" onClose={() => setBuyPresetOpen(false)}>
           <div className="preset-sorter" title="拖动按钮调整属性取值顺序">
             {presetOrder.map((k, i) => (
               <button

@@ -432,24 +432,10 @@
 .gl-item-enh + .gl-chip-sub { margin-left: 0; }
 
 
-/* ---- 备注（玩家手记） ----
-   通栏分区，落在整块面板的最底部。每条手记是一枚 MD3 input chip（自带删除按钮），
-   末尾「添加手记」是 assist chip —— 胶囊的形状、描边、状态层都由官方组件负责，
-   这里只把圆角统一成本页 chip 的全圆角，并让长文本不撑破版面。 */
+/* ---- 备注（与人物页共用同一个板块） ----
+   通栏分区，落在整块面板的最底部。胶囊本身的形状、描边、字号在 styles.extra.css 里定义 ——
+   速览页与人物页用的是同一块组件（components/NoteChips），样式也只该有一份。 */
 .z-note { grid-column: 1 / -1; }
-.gl-note-chips { --md-assist-chip-container-shape: var(--md-sys-shape-corner-full); --md-input-chip-container-shape: var(--md-sys-shape-corner-full); }
-.gl-note-chips md-assist-chip,
-.gl-note-chips md-input-chip { max-width: 100%; }
-/* 胶囊里的文字：本页正文用中文字体，标签字号按 body-medium 收一档，长句用省略号收尾（悬停看全文） */
-.gl-note-chips md-assist-chip,
-.gl-note-chips md-input-chip {
-  --md-assist-chip-label-text-size: 13px;
-  --md-input-chip-label-text-size: 13px;
-}
-.gl-note-add .material-symbols-outlined { font-size: 18px; }
-/* 编辑手记的对话框：只有一行输入，宽度不必跟着其它 SheetDialog 拉满 */
-.gl-note-dialog { width: min(420px, calc(100vw - 40px)); }
-.gl-note-edit { width: 100%; }
 
 /* ---- 技能一字排开（属性下方） ---- */
 .gl-skill-row { display: flex; flex-wrap: wrap; gap: 4px; }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SheetDialog from "../components/SheetDialog";
 import { FilledButton, TextButton } from "../components/md";
 import {
@@ -16,7 +16,8 @@ import {
  *   · all（11 / 21 级「全部 +1」）：加值在点「＋」时已经写进角色，这里只是一个提示，
  *     把「六项各 +1」的结果摊给玩家看一眼，点「我已知晓」或点遮罩即可关掉。
  *   · two（4 / 8 / 14 / 18 / 24 / 28 级「两个 +1」）：玩家在六项里点选两项，确定后各 +1；
- *     也可以点「我已知晓，稍后手动添加」跳过，完全由玩家自己在属性面板里调。
+ *     不预选任何属性，「稍后调整」则本次不写入，之后可在「升级增值管理」里补选。
+ *   · 两种形态都提供「升级增值管理」入口，与属性面板的胶囊按钮是同一个页面。
  *
  * 等级的直接输入 / 改经验 / 切卡 / 导入 / AI 落子都不会走到这里 —— 需求里明确不弹。
  */
@@ -33,9 +34,13 @@ export interface AbilityBoostDialogProps {
   after: Record<AbilityKey, number>;
   /** 种族加值：弹窗展示的是含种族加值的最终值，与人物页属性表同一口径 */
   racial: Partial<Record<AbilityKey, number>>;
+  /** 该等级已有的成长记录（降级后再升回时恢复） */
+  initialPicks?: AbilityKey[];
   /** 两项 +1 模式：玩家选好两项并点「确定」 */
   onConfirm: (picks: AbilityKey[]) => void;
-  /** 关闭且不写入（「我已知晓」/「我已知晓，稍后手动添加」/ 遮罩） */
+  /** 打开「升级增值管理」查看 / 调整全部等级 */
+  onManage?: () => void;
+  /** 关闭且不改写本次选择（「稍后调整」/ 遮罩） */
   onDismiss: () => void;
 }
 
@@ -49,11 +54,20 @@ export default function AbilityBoostDialog({
   before,
   after,
   racial,
+  initialPicks,
   onConfirm,
+  onManage,
   onDismiss,
 }: AbilityBoostDialogProps) {
   const isTwo = kind === "two";
-  const [picks, setPicks] = useState<AbilityKey[]>([]);
+  const [picks, setPicks] = useState<AbilityKey[]>(() => (initialPicks ?? []).slice(0, 2));
+  // md-dialog 默认聚焦第一个可交互元素（首张属性卡），打开时会像被勾选。
+  // 初始焦点放到计数行 / 只读网格上，属性卡只在 Tab 或点击后获得焦点。
+  const startRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const t = window.setTimeout(() => startRef.current?.focus(), 0);
+    return () => window.clearTimeout(t);
+  }, []);
 
   const effBefore = applyAbilityBonus(before, racial);
   const effAfter = applyAbilityBonus(after, racial);
@@ -145,13 +159,13 @@ export default function AbilityBoostDialog({
       sub={"达到 " + level + " 级"}
       extraClass="sheet-dialog-boost"
       noCloseButton
-      // 两项 +1 是要写进角色的选择：遮罩 / Esc 不关，必须明确点「确定」或「稍后手动添加」
+      // 两项 +1 是要写进角色的选择：遮罩 / Esc 不关，必须明确点「确定」或「稍后调整」
       preventScrimClose={isTwo}
       onClose={onDismiss}
       actions={
         isTwo ? (
           <>
-            <TextButton onClick={onDismiss}>我已知晓，稍后手动添加</TextButton>
+            <TextButton onClick={onDismiss}>稍后调整</TextButton>
             <FilledButton disabled={!full} onClick={() => onConfirm(picks)}>确定</FilledButton>
           </>
         ) : (
@@ -159,20 +173,19 @@ export default function AbilityBoostDialog({
         )
       }
     >
-      <p className="ab-msg">
+      <div className="ab-topline" ref={startRef} tabIndex={-1}>
         {isTwo ? (
-          <>人物已达到 <b>{level}</b> 级，请选择两项属性获得 1 点提升。</>
+          <span className={"ab-count" + (full ? " full" : "")} aria-live="polite">{picks.length} / 2</span>
         ) : (
-          <>人物已达到 <b>{level}</b> 级，六项属性获得 1 点提升。</>
+          <span aria-hidden="true" />
         )}
-      </p>
-
-      {isTwo && (
-        <div className="ab-status">
-          <span className={"ab-count" + (full ? " full" : "")} aria-live="polite">已选 {picks.length} / 2</span>
-          <span className="ab-status-hint">{full ? "确定后，这两项属性各 +1。" : "在下方点选 " + (2 - picks.length) + " 项属性。"}</span>
-        </div>
-      )}
+        {onManage ? (
+          <button type="button" className="ab-manage-link" onClick={onManage}>
+            <span className="material-symbols-outlined" aria-hidden="true">tune</span>
+            升级增值管理
+          </button>
+        ) : null}
+      </div>
 
       <div className="ab-grid" role={isTwo ? "group" : "list"} aria-label="六项属性">
         {cards}

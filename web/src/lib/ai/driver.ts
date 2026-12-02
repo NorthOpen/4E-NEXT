@@ -18,7 +18,7 @@ import {
   type Relations,
 } from "../../sheet/candidates";
 import type { Character } from "../../sheet/character";
-import { BUY_POINTS, buyPointsUsed, parseClassSkills, parseTrainedSkillCount, racialBonus, type PowerSlots } from "../../sheet/character";
+import { BUY_POINTS, buyPointsUsed, parseClassSkills, parseTrainedSkillCount, purchaseAbilities, racialBonus, type PowerSlots } from "../../sheet/character";
 import {
   applyAbilityScores,
   applyClassPick,
@@ -279,7 +279,7 @@ function alreadyFilled(d: Decision, c: Character): boolean {
   if (d.kind === "race") return !!c.raceId;
   if (d.kind === "class") return !!c.classId;
   if (d.kind === "skills") return (c.trainedSkills ?? []).length > 0 || (c.classTrainedSkills ?? []).length > 0;
-  if (d.kind === "abilities") return buyPointsUsed(c.abilities) > 0;
+  if (d.kind === "abilities") return buyPointsUsed(purchaseAbilities(c)) > 0;
   return false;
 }
 
@@ -324,7 +324,7 @@ export async function buildAll(o: BuildOptions): Promise<{ char: Character; step
         const res = await pickAbilities({
           cfg: o.cfg,
           brief: cardBrief(working, { nameOf }),
-          current: working.abilities,
+          current: purchaseAbilities(working),
           racial: racialBonus(race, working.raceAbility2Choice),
           raceName: race?.name ?? "",
           className: cls?.name ?? "",
