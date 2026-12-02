@@ -5,7 +5,8 @@ import { FilledTextField, FilledSelect, SelectOption, TextButton, IconButton, Fi
 import { loadCategory, loadRelations } from "../data/loaders";
 import type { Entry } from "../data/types";
 import { FreeMarkToggle } from "./FreeMarkToggle";
-import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, parseRaceAbilities, racialBonus, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL } from "./character";
+import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, parseRaceAbilities, racialBonus, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry } from "./character";
+import { uid } from "../lib/storage";
 import { LEVELS, levelFromXp, xpForLevel } from "./leveling";
 import { powerSlotLevels, paragonPowerIds } from "./candidates";
 import { applyParagonPick, syncParagonPowers, forgetParagonGrant } from "./transitions";
@@ -657,12 +658,18 @@ function EquipGroupSlots(props: {
   levelsOf?: (i: number) => number[];
   enhanceOf?: (i: number) => number;
   onEnhance?: (i: number, tier: number) => void;
+  // 档位选择器的语义：enchant = 固定槽位的「附魔/增强」（默认）；level = 奇物等补充槽位的「物品等级」，
+  // 只在多等级时显示，且第二条不再显示「增强+N」（奇物没有附魔加值这回事）。
+  enhanceKind?: "enchant" | "level";
   // 主手/副手基础武器的伤害骰等级（体型/专长/特性调整）：用于槽位里的当前骰 + 简洁模式角标
   weaponDieOf?: (i: number) => WeaponDieView | undefined;
   // 第一行的步进条已展开时，槽位大字骰旁不再重复挂调整角标
   dieExpanded?: boolean;
   // 简洁模式下副标题的替代文案（物品默认显示稀有度+等级，生物没有这两项）
   subOf?: (i: number, item: Entry) => string;
+  // 数量步进（消耗品一次买多份）：提供时详细模式在卡片下方显示「数量 − ×N +」；简洁模式名称旁显示 ×N（只读）
+  qtyOf?: (i: number) => number;
+  onQty?: (i: number, qty: number) => void;
   // 花销标记（只给真正计入「自动花销」的槽位组传：穿戴部位 + 冒险装备）
   freeOf?: (i: number) => boolean;
   onToggleFree?: (i: number) => void;
@@ -687,6 +694,7 @@ function EquipGroupSlots(props: {
                 {die && die.step !== 0 && <span className="compact-die" title={"伤害骰 " + formatDieStep(die.step) + " 级（基础 " + die.baseDice + "）"}>{die.dice}</span>}
                 <span className="cr-name">{item.name}{item.nameEn ? " " + item.nameEn : ""}</span>
                 <span className="cr-sub">{props.subOf ? props.subOf(i, item) : <>{item.rarity}{item.itemLevel ? " · L" + item.itemLevel : ""}</>}</span>
+                {props.qtyOf && Math.max(1, props.qtyOf(i)) > 1 && <span className="cr-qty">×{Math.max(1, props.qtyOf(i))}</span>}
                 {props.freeOf && <FreeMarkToggle free={!!props.freeOf(i)} onToggle={() => props.onToggleFree?.(i)} />}
                 <IconButton className="slot-x" title={used ? "已标记使用（锁定）" : "清空槽位"} aria-label="清空槽位" onClick={(e) => { e.stopPropagation(); if (used) return; props.clear(i); }}><span className="material-symbols-outlined">close</span></IconButton>
               </SmartHover>
@@ -708,28 +716,43 @@ function EquipGroupSlots(props: {
           <BaseItemBlock id={props.baseOf(i)} kind={props.baseKind} label={props.baseKind === "weapon" ? props.names(i) : undefined} dice={props.baseKind === "weapon" ? die?.dice : undefined} diceStep={props.baseKind === "weapon" && !props.dieExpanded ? die?.step : undefined} onClick={() => props.onBaseClick?.(i)} />
         ) : null;
         if (item) {
+          // 等级/附魔步进条（level 模式仅多等级时出现）
+          const levelNode = props.levelsOf ? (() => {
+            const levels = props.levelsOf!(i);
+            const levelMode = props.enhanceKind === "level";
+            if (!levels.length || (levelMode && levels.length <= 1)) return null;
+            const tier = props.enhanceOf ? Math.max(1, Math.min(levels.length, props.enhanceOf(i))) : 1;
+            const lv = levels[tier - 1];
+            const hasMore = levels.length > 1;
+            return (
+              <div className="enhance-stepper" onClick={(e) => e.stopPropagation()}>
+                <button type="button" className="sg-step" disabled={!hasMore || tier <= 1} title={levelMode ? "降低等级" : "降低增强"} onClick={() => props.onEnhance?.(i, Math.max(1, tier - 1))}>−</button>
+                <span className="enhance-info">
+                  <span className="enhance-sub">{levelMode ? "等级：L" + lv : "附魔：L" + lv}{!levelMode && hasMore ? " · " + priceForLevel(lv).toLocaleString("zh-CN") + " gp" : ""}</span>
+                  <span className="enhance-main">{levelMode ? priceForLevel(lv).toLocaleString("zh-CN") + " gp" : "增强+" + enhancementBonusForLevel(lv)}</span>
+                </span>
+                <button type="button" className="sg-step" disabled={!hasMore || tier >= levels.length} title={levelMode ? "提高等级" : "提高增强"} onClick={() => props.onEnhance?.(i, Math.min(levels.length, tier + 1))}>+</button>
+              </div>
+            );
+          })() : null;
+          // 数量步进条（消耗品）：与等级条同处一行，两条等分宽度，避免上下两条占高度
+          const qtyNode = props.qtyOf && props.onQty ? (() => {
+            const qty = Math.max(1, props.qtyOf!(i));
+            return (
+              <div className="enhance-stepper" onClick={(e) => e.stopPropagation()}>
+                <button type="button" className="sg-step" disabled={qty <= 1} title="减少数量" onClick={() => props.onQty?.(i, qty - 1)}>−</button>
+                <span className="enhance-info">
+                  <span className="enhance-sub">数量</span>
+                  <span className="enhance-main">×{qty}</span>
+                </span>
+                <button type="button" className="sg-step" disabled={qty >= 999} title="增加数量" onClick={() => props.onQty?.(i, qty + 1)}>+</button>
+              </div>
+            );
+          })() : null;
           return (
             <div key={i} className="slot-col">
               {base}
-              {props.levelsOf && (() => {
-                const levels = props.levelsOf(i);
-                if (levels.length) {
-                  const tier = props.enhanceOf ? Math.max(1, Math.min(levels.length, props.enhanceOf(i))) : 1;
-                  const lv = levels[tier - 1];
-                  const hasMore = levels.length > 1;
-                  return (
-                    <div className="enhance-stepper" onClick={(e) => e.stopPropagation()}>
-                      <button type="button" className="sg-step" disabled={!hasMore || tier <= 1} title="降低增强" onClick={() => props.onEnhance?.(i, Math.max(1, tier - 1))}>−</button>
-                      <span className="enhance-info">
-                        <span className="enhance-sub">附魔：L{lv}{hasMore ? " · " + priceForLevel(lv).toLocaleString("zh-CN") + " gp" : ""}</span>
-                        <span className="enhance-main">增强+{enhancementBonusForLevel(lv)}</span>
-                      </span>
-                      <button type="button" className="sg-step" disabled={!hasMore || tier >= levels.length} title="提高增强" onClick={() => props.onEnhance?.(i, Math.min(levels.length, tier + 1))}>+</button>
-                    </div>
-                  );
-                }
-                return null;
-              })()}
+              {(levelNode || qtyNode) && <div className="slot-steppers">{levelNode}{qtyNode}</div>}
               <div className={"slot-filled" + (props.usedOf?.(i) ? " slot-used" : "")} onClick={() => props.picker(i)} title={props.usedOf?.(i) ? "已标记使用（锁定）" : "点击更换"}>
                 <EntryCard entry={item} action={props.freeOf ? <FreeMarkToggle free={!!props.freeOf(i)} onToggle={() => props.onToggleFree?.(i)} /> : undefined} />
               </div>
@@ -5109,6 +5132,7 @@ export default function CharacterSheet({
   const [earnInput, setEarnInput] = useState("");
   const [spendInput, setSpendInput] = useState("");
   const [autoCostOpen, setAutoCostOpen] = useState(false);
+  const [spendOpen, setSpendOpen] = useState(false);
   const [ritualPickerSlot, setRitualPickerSlot] = useState<number | null>(null);
   const [ritualKind, setRitualKind] = useState<"ritual" | "practice">("ritual"); // 仪式面板切换：仪式魔法 / 武术奥义
   const [defDetailOpen, setDefDetailOpen] = useState(false);
@@ -5679,7 +5703,7 @@ export default function CharacterSheet({
     ? (swapPicker.kind === "power" ? char.powerSlots[swapPicker.cat][swapPicker.index] ?? "" : (equipSlotsOf(char, swapPicker.ekind)[swapPicker.index] ?? ""))
     : "";
   const swapCurName = swapCurId ? ((swapPicker?.kind === "power" ? powerMap.get(swapCurId)?.name : itemMap.get(swapCurId)?.name) ?? swapCurId) : "";
-  // 自动花销：基础物品 + 魔法装备（增强档位对应等级价格）+ 冒险装备手动价格
+  // 自动花销：基础物品 + 魔法装备（固定槽位按增强档位、奇物/其他/消耗品/伙伴装备按所选档位，默认第 1 档）+ 冒险装备手动价格
   const autoCosts = useMemo(() => {
     const list: { label: string; cost: number }[] = [];
     // 被标记为「免费获得」的装备槽：基础物品价与附魔价都不计入（DM 赠送的装备不该吃掉余额）
@@ -5708,6 +5732,35 @@ export default function CharacterSheet({
       const lv = levels[tier - 1];
       list.push({ label: e.name + " +" + enhancementBonusForLevel(lv), cost: priceForLevel(lv) });
     });
+    // 奇物 / 其他 / 消耗品 / 魔宠坐骑装备：这些补充槽位此前未纳入「自动花销」，导致奇物等物资漏算。
+    // 与固定槽位一样支持档位：多等级物品按 extraSlotEnhance 里选中的档位计价，未选时默认第 1 档；
+    // 免费获得的同样跳过。多等级物品在明细里补上「L等级」，方便核对选的是哪一档。
+    const extraGroups: { kind: "wondrous" | "other" | "consumable" | "companion"; slots: (string | undefined)[] }[] = [
+      { kind: "wondrous", slots: char.wondrousSlots },
+      { kind: "other", slots: char.otherSlots },
+      { kind: "consumable", slots: char.consumableSlots },
+      { kind: "companion", slots: char.companionSlots },
+    ];
+    for (const { kind, slots } of extraGroups) {
+      slots.forEach((id, idx) => {
+        if (!id || isItemFree(char, id)) return;
+        const e = itemMap.get(id);
+        if (!e) return;
+        const baseLabel = (e.itemCategory ? e.itemCategory + "·" : "") + e.name;
+        // 消耗品按「份数」计价：同一槽位可放 N 份，花销 = 单价 × N；明细标注 ×N
+        const qty = kind === "consumable" ? Math.max(1, char.consumableQty?.[idx] ?? 1) : 1;
+        const qtyLabel = qty > 1 ? " ×" + qty : "";
+        const levels = itemLevels(e.itemLevel);
+        if (levels.length) {
+          const tier = Math.min(char.extraSlotEnhance?.[kind + ":" + idx] ?? 1, levels.length);
+          const lv = levels[tier - 1];
+          list.push({ label: baseLabel + (levels.length > 1 ? " L" + lv : "") + qtyLabel, cost: priceForLevel(lv) * qty });
+          return;
+        }
+        // 冒险装备（gear）没有物品等级，只有铜币单价——「其他」等槽位也能放这类物品，按 costCp 换算 gp
+        if (typeof e.costCp === "number" && e.costCp > 0) list.push({ label: baseLabel + qtyLabel, cost: (e.costCp / 100) * qty });
+      });
+    }
     for (const a of char.adventureItems) {
       // 冒险装备按铜币精度计入（蜡烛 1cp 这类不足 1gp 的条目不再被抹成 0）；标记免费获得的不计入
       if (a.free) continue;
@@ -5731,7 +5784,9 @@ export default function CharacterSheet({
   // 标准购物：勾选后按「起始等级」查表，作为收入的一部分参与余额计算
   //（不改写 money.earned，取消勾选即刻归零，可逆）
   const standardIncome = char.standardShopping ? standardWealthGp(char.standardShopping.level) : 0;
-  const moneyBalance = char.money.earned + standardIncome - char.money.spent - autoTotal;
+  // 手动花销合计 = 旧版历史基数（money.spent，老存档的累计数）+ 可编辑明细条目之和
+  const manualSpentTotal = char.money.spent + (char.money.spentEntries ?? []).reduce((s, e) => s + (e.amount || 0), 0);
+  const moneyBalance = char.money.earned + standardIncome - manualSpentTotal - autoTotal;
   // 起始等级：勾选那一刻锁定的等级（undefined = 未勾选）
   const shopLevel = char.standardShopping?.level;
   const trainedCount = useMemo(() => {
@@ -6207,8 +6262,19 @@ export default function CharacterSheet({
 
   function addSpend() {
     const n = parseInt(spendInput, 10);
-    if (!Number.isNaN(n) && n > 0) setChar((p) => ({ ...p, money: { ...p.money, spent: p.money.spent + n } }));
+    if (!Number.isNaN(n) && n > 0) {
+      // 新增加的花销落成一条明细（可在「手动花销明细」面板里改备注/金额或删除），不再只累加一个无法追溯的数字
+      setChar((p) => ({ ...p, money: { ...p.money, spentEntries: [...(p.money.spentEntries ?? []), { id: uid(), label: "", amount: n }] } }));
+    }
     setSpendInput("");
+  }
+
+  function editSpendEntry(id: string, patch: Partial<MoneyEntry>) {
+    setChar((p) => ({ ...p, money: { ...p.money, spentEntries: (p.money.spentEntries ?? []).map((e) => (e.id === id ? { ...e, ...patch } : e)) } }));
+  }
+
+  function removeSpendEntry(id: string) {
+    setChar((p) => ({ ...p, money: { ...p.money, spentEntries: (p.money.spentEntries ?? []).filter((e) => e.id !== id) } }));
   }
 
   /**
@@ -7010,6 +7076,56 @@ export default function CharacterSheet({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feats, powers]);
+  // 职业特性赠送威能的兜底扫描：常规自动授予由「职业能力」板块在挂载时完成，
+  // 但板块是条件渲染的（手机端一屏一组 / 导引只渲染部分板块 / 自定义布局可移除板块），
+  // 板块没渲染过时，特性赠送的威能（如混职炽念使「炽念汹涌（混职）」）就永远不会进面板，也没有手动补入按钮。
+  // 这里在数据就绪后兜底补一次：只处理无选择、无替代、无子小节的普通特性（与板块内授予规则一致），
+  // 只补缺失、不主动移除，避免与板块内随选择增删的逻辑打架。换职业/升级后重扫。
+  const classGrantScanned = useRef("");
+  useEffect(() => {
+    const scanKey = (char.classId ?? "") + "|" + (char.classId2 ?? "") + "|" + char.hybrid + "|" + char.level;
+    if (classGrantScanned.current === scanKey) return;
+    if (!powers.length || !classEntry) return;
+    classGrantScanned.current = scanKey;
+    const missing: Entry[] = [];
+    const push = (e?: Entry) => {
+      if (e && e.category === "power" && !panelIds.has(e.id) && !missing.some((x) => x.id === e.id)) missing.push(e);
+    };
+    for (const ce of [classEntry, classEntry2]) {
+      if (!ce) continue;
+      const html = classFeaturesHtml(ce.sourceText);
+      if (!html) continue;
+      const p = parseFeatureSections(html);
+      const groups = detectReplacementGroups(p.sections);
+      const skip = new Set<string>();
+      groups.forEach((g, bt) => { skip.add(bt); g.alts.forEach((a) => skip.add(a.title)); });
+      for (const s of p.sections) {
+        const body = s.body ?? "";
+        if (skip.has(s.title)) continue;                                  // 替代组：由板块按所选授予
+        if (/^!!\s/m.test(body)) continue;                                // 带子小节（季节/领域等）：由板块特殊处理
+        if (/^当你选择(?:该|此)职业特性时/.test(body)) continue;            // 开关型：未开启不授予
+        if (cnTitle(s.title).startsWith("额外")) continue;                 // 「额外…」单选：按所选授予
+        if (parseReplacementPairs(body)) continue;                        // 多替换组：按所选授予
+        if (parseClassFeatureOptions(body).selectable) continue;          // 选择型：按所选授予
+        const lvM = /^(\d+)级[：:]/.exec(s.title);
+        if (lvM && char.level < parseInt(lvM[1], 10)) continue;           // 标题「N级：」门槛
+        const gates = levelGatedWikiLinks(body);
+        const cond = conditionalGrantLinks(body);
+        for (const t of wikiLinkTargets(body)) {
+          if (cond.has(t)) continue;
+          const g = gates.get(t);
+          if (g !== undefined && char.level < g) continue;
+          push(wikiLookup(t));
+        }
+        // 正文以 {{威能}} 模板引用自身威能：默认取第一个；明确「获得下列N个威能」才取全部（与板块一致）
+        const grantAll = /获得(下列|以下|这些)[^。！？\n]{0,20}?(威能|能力|奥义)/.test(body);
+        const refs = grantAll ? (s.powerRefs && s.powerRefs.length ? s.powerRefs : s.powerRef ? [s.powerRef] : []) : s.powerRef ? [s.powerRef] : [];
+        for (const r of refs) push(wikiLookup(r));
+      }
+    }
+    if (missing.length) onAddClassPowers(missing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [powers, classEntry, classEntry2, char.classId, char.classId2, char.hybrid, char.level]);
   const raceCol = (
     <section className="block" data-guide="race-traits">
         <div className="block-head">
@@ -7744,6 +7860,12 @@ export default function CharacterSheet({
               picker={(i) => onEquipSlotClick("wondrous", i)}
               clear={(i) => { if (slotMode) return; setChar((c) => ({ ...c, wondrousSlots: clearEquipmentSlot(c.wondrousSlots, i) })); }}
               usedOf={(i) => isEquipUsed("wondrous", i)}
+              levelsOf={(i) => { const id = char.wondrousSlots[i]; const e = id ? itemMap.get(id) : undefined; return e ? itemLevels(e.itemLevel) : []; }}
+              enhanceOf={(i) => char.extraSlotEnhance?.["wondrous:" + i] ?? 1}
+              onEnhance={(i, tier) => setChar((c) => ({ ...c, extraSlotEnhance: { ...(c.extraSlotEnhance ?? {}), ["wondrous:" + i]: tier } }))}
+              enhanceKind="level"
+              freeOf={(i) => isItemFree(char, char.wondrousSlots[i])}
+              onToggleFree={(i) => { const id = char.wondrousSlots[i]; if (id) setChar((p) => toggleItemFree(p, id)); }}
             />
           </div>
           <div id="equip-g-其他" className="equip-sub">
@@ -7761,6 +7883,12 @@ export default function CharacterSheet({
               picker={(i) => onEquipSlotClick("other", i)}
               clear={(i) => { if (slotMode) return; setChar((c) => ({ ...c, otherSlots: clearEquipmentSlot(c.otherSlots, i) })); }}
               usedOf={(i) => isEquipUsed("other", i)}
+              levelsOf={(i) => { const id = char.otherSlots[i]; const e = id ? itemMap.get(id) : undefined; return e ? itemLevels(e.itemLevel) : []; }}
+              enhanceOf={(i) => char.extraSlotEnhance?.["other:" + i] ?? 1}
+              onEnhance={(i, tier) => setChar((c) => ({ ...c, extraSlotEnhance: { ...(c.extraSlotEnhance ?? {}), ["other:" + i]: tier } }))}
+              enhanceKind="level"
+              freeOf={(i) => isItemFree(char, char.otherSlots[i])}
+              onToggleFree={(i) => { const id = char.otherSlots[i]; if (id) setChar((p) => toggleItemFree(p, id)); }}
             />
           </div>
           <div id="equip-g-消耗品" className="equip-sub">
@@ -7776,8 +7904,16 @@ export default function CharacterSheet({
               names={(i) => "消耗品 " + (i + 1)}
               items={(i) => { const id = char.consumableSlots[i]; return id ? itemMap.get(id) : undefined; }}
               picker={(i) => onEquipSlotClick("consumable", i)}
-              clear={(i) => { if (slotMode) return; setChar((c) => ({ ...c, consumableSlots: clearEquipmentSlot(c.consumableSlots, i) })); }}
+              clear={(i) => { if (slotMode) return; setChar((c) => { const q = { ...(c.consumableQty ?? {}) }; delete q[i]; return { ...c, consumableSlots: clearEquipmentSlot(c.consumableSlots, i), consumableQty: q }; }); }}
               usedOf={(i) => isEquipUsed("consumable", i)}
+              levelsOf={(i) => { const id = char.consumableSlots[i]; const e = id ? itemMap.get(id) : undefined; return e ? itemLevels(e.itemLevel) : []; }}
+              enhanceOf={(i) => char.extraSlotEnhance?.["consumable:" + i] ?? 1}
+              onEnhance={(i, tier) => setChar((c) => ({ ...c, extraSlotEnhance: { ...(c.extraSlotEnhance ?? {}), ["consumable:" + i]: tier } }))}
+              enhanceKind="level"
+              freeOf={(i) => isItemFree(char, char.consumableSlots[i])}
+              onToggleFree={(i) => { const id = char.consumableSlots[i]; if (id) setChar((p) => toggleItemFree(p, id)); }}
+              qtyOf={(i) => Math.max(1, char.consumableQty?.[i] ?? 1)}
+              onQty={(i, qty) => setChar((c) => ({ ...c, consumableQty: { ...(c.consumableQty ?? {}), [i]: Math.max(1, Math.min(999, qty)) } }))}
             />
           </div>
           <div id="equip-g-冒险装备" className="equip-sub">
@@ -7868,6 +8004,12 @@ export default function CharacterSheet({
                 picker={(i) => onEquipSlotClick("companion", i)}
                 clear={(i) => { if (slotMode) return; setChar((c) => ({ ...c, companionSlots: clearEquipmentSlot(c.companionSlots, i) })); }}
                 usedOf={(i) => isEquipUsed("companion", i)}
+                levelsOf={(i) => { const id = char.companionSlots[i]; const e = id ? itemMap.get(id) : undefined; return e ? itemLevels(e.itemLevel) : []; }}
+                enhanceOf={(i) => char.extraSlotEnhance?.["companion:" + i] ?? 1}
+                onEnhance={(i, tier) => setChar((c) => ({ ...c, extraSlotEnhance: { ...(c.extraSlotEnhance ?? {}), ["companion:" + i]: tier } }))}
+                enhanceKind="level"
+                freeOf={(i) => isItemFree(char, char.companionSlots[i])}
+                onToggleFree={(i) => { const id = char.companionSlots[i]; if (id) setChar((p) => toggleItemFree(p, id)); }}
               />
             </div>
           </div>
@@ -7939,7 +8081,7 @@ export default function CharacterSheet({
           </div>
           <div className="money-block">
             <div className="money-title">手动花销（累计）</div>
-            <div className="money-value">{char.money.spent.toLocaleString("zh-CN")} gp</div>
+            <button type="button" className="money-value money-click" title="点击查看/编辑手动花销明细" onClick={() => setSpendOpen(true)}>{manualSpentTotal.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} gp</button>
             <div className="money-add">
               <input type="number" className="money-input" value={spendInput} placeholder="新增花销" onChange={(e) => setSpendInput(e.target.value)} />
               <button type="button" className="sf-chip" onClick={addSpend}>＋ 确定</button>
@@ -8754,12 +8896,39 @@ return (
       {autoCostOpen && (
         <SheetDialog open headline="自动花销明细" sub={"合计 " + autoTotal.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " gp"} onClose={() => setAutoCostOpen(false)}>
           <div className="money-detail-list">
-            {autoCosts.map((x) => (
-              <div key={x.label} className="money-row"><span>{x.label}</span><span>{x.cost.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} gp</span></div>
+            {autoCosts.map((x, i) => (
+              <div key={i} className="money-row"><span>{x.label}</span><span>{x.cost.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} gp</span></div>
             ))}
             {autoCosts.length === 0 && <p className="hint">暂无自动花销</p>}
           </div>
           <div className="money-detail-total">合计：{autoTotal.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} gp</div>
+        </SheetDialog>
+      )}
+      {spendOpen && (
+        <SheetDialog
+          open
+          headline="手动花销明细"
+          sub={"合计 " + manualSpentTotal.toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " gp"}
+          onClose={() => setSpendOpen(false)}
+          actions={<button type="button" className="sf-chip" onClick={() => setChar((p) => ({ ...p, money: { ...p.money, spentEntries: [...(p.money.spentEntries ?? []), { id: uid(), label: "", amount: 0 }] } }))}>＋ 新增条目</button>}
+        >
+          <div className="money-detail-list">
+            {(char.money.spentEntries ?? []).map((e) => (
+              <div key={e.id} className="money-row money-edit-row">
+                <input className="lang-input money-edit-label" type="text" placeholder="备注（可选）" value={e.label} onChange={(ev) => editSpendEntry(e.id, { label: ev.target.value })} />
+                <input className="lang-input money-edit-amount" type="number" min={0} value={e.amount || ""} placeholder="gp" onChange={(ev) => editSpendEntry(e.id, { amount: Math.max(0, Number(ev.target.value) || 0) })} />
+                <span className="slot-x" title="删除此条目" onClick={() => removeSpendEntry(e.id)}>✕</span>
+              </div>
+            ))}
+            {char.money.spent > 0 && (
+              <div className="money-row money-edit-row">
+                <span className="money-edit-label money-legacy-label">历史累计（旧版记录，未拆分）</span>
+                <input className="lang-input money-edit-amount" type="number" min={0} value={char.money.spent} onChange={(ev) => setChar((p) => ({ ...p, money: { ...p.money, spent: Math.max(0, Number(ev.target.value) || 0) } }))} />
+              </div>
+            )}
+            {(char.money.spentEntries ?? []).length === 0 && char.money.spent === 0 && <p className="hint">暂无手动花销。可用「新增花销」输入框或下方「新增条目」添加。</p>}
+          </div>
+          <div className="money-detail-total">合计：{manualSpentTotal.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} gp</div>
         </SheetDialog>
       )}
       {ritualPickerSlot !== null && (

@@ -1337,6 +1337,8 @@ html[data-skin] {
 .cr-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .cr-name { font-weight: 500; font-size: 13px; }
 .cr-sub { margin-left: auto; flex: none; font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
+/* 简洁行内的数量角标（消耗品 ×N） */
+.cr-qty { flex: none; font-size: 12px; font-weight: 600; color: var(--md-sys-color-primary); }
 /* 专长简洁模式：「专长名：增益」同行显示，增益紧跟名称冒号后（不右对齐），可换行 */
 .compact-row.feat-line .cr-name { flex: none; }
 .compact-row.feat-line .cr-sub { margin-left: 0; flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 1.45; }
@@ -1516,14 +1518,16 @@ html[data-skin] {
 /* 网格布局下移除旧的外边距，间距统一由 gap 控制 */
 .equip-layout:not(.base-dialog-layout) .equip-groups > .selected-group,
 .equip-layout:not(.base-dialog-layout) .equip-groups > .equip-sub { margin: 0; }
-/* 武器组（主手/副手）、戒指组、冒险装备与魔宠坐骑整行铺满：双槽并排（戒指同武器 300px 槽位） */
+/* 武器组（主手/副手）、戒指组、冒险装备、消耗品与魔宠坐骑整行铺满：双槽并排（戒指同武器 300px 槽位；消耗品整行后内部双栏） */
 .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-武器,
 .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-戒指,
 .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-冒险装备,
+.equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-消耗品,
 .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-魔宠与坐骑 { grid-column: 1 / -1; }
-/* 非武器/非戒指组占半栏，组内选择框改单列占满半栏，宽度与武器组（主手/副手）一致 */
+/* 非武器/非戒指组占半栏，组内选择框改单列占满半栏，宽度与武器组（主手/副手）一致。
+   消耗品例外：整行铺满，组内保持 power-grid 默认双栏。 */
 .equip-layout:not(.base-dialog-layout) .equip-groups > .selected-group:not(#equip-g-武器):not(#equip-g-戒指) .power-grid,
-.equip-layout:not(.base-dialog-layout) .equip-groups > .equip-sub .power-grid { grid-template-columns: minmax(0, 1fr); }
+.equip-layout:not(.base-dialog-layout) .equip-groups > .equip-sub:not(#equip-g-消耗品) .power-grid { grid-template-columns: minmax(0, 1fr); }
 /* 魔宠与坐骑整行铺满后内部再分栏：本体是生物数据卡，单列铺开；装备是小卡片，按可用宽度自动分栏 */
 .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-魔宠与坐骑 .companion-sec-beast .power-grid { grid-template-columns: minmax(0, 1fr); }
 .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-魔宠与坐骑 .companion-sec-gear .power-grid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
@@ -1569,6 +1573,15 @@ html[data-skin] {
 .enhance-sub { font-size: 11px; color: var(--md-sys-color-on-surface-variant); }
 .enhance-main { font-size: 16px; font-weight: var(--fw-display); color: var(--md-sys-color-primary); }
 .enhance-stepper .sg-step:disabled { opacity: 0.35; cursor: default; }
+/* 步进器内的 ± 按钮：容器底色与 .sg-step 默认底色同为 surface-container-high，按钮会「融进」背景看不清。
+   按钮底色用描边色 45% 透明混合（比实心 outline-variant 更淡），不加边框；悬停换 primary-container 给出明确反馈。 */
+.enhance-stepper .sg-step { background: color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent); border: none; }
+.enhance-stepper .sg-step:hover:not(:disabled) { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+/* 等级与数量共用一行：两条步进器等分宽度、8px 间距；空间不足自动换行，不挤压 */
+.slot-steppers { display: flex; gap: 8px; flex-wrap: wrap; }
+.slot-steppers > .enhance-stepper { flex: 1 1 0; min-width: 0; }
+.slot-steppers .enhance-info { min-width: 0; }
+.slot-steppers .enhance-main { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 武器组「变化伤害骰」：组标题上的折叠按钮 + 展开后占据武器组第一行的两条步进条。
    步进条与下方两列武器共用同一套列宽（.power-grid），所以控制天然对齐到每一只手；
    收起时不占行，只在基础武器块的大字骰后留一颗小角标（.bi-dice-step）+ 按钮上的小圆点。 */
@@ -1606,6 +1619,12 @@ html[data-skin] {
 .money-detail-list { display: flex; flex-direction: column; gap: 6px; }
 .money-detail-list .money-row { font-size: 13px; color: var(--md-sys-color-on-surface); }
 .money-detail-total { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--md-sys-color-outline-variant); font-size: 14px; font-weight: var(--fw-subheading); color: var(--md-sys-color-primary); }
+/* 手动花销明细：可编辑条目行（备注 + 金额 + 删除） */
+.money-edit-row { align-items: center; }
+.money-edit-row .money-edit-label { flex: 1; min-width: 0; }
+.money-edit-row .money-edit-amount { width: 110px; flex: none; text-align: right; box-sizing: border-box; }
+.money-edit-row .slot-x { flex: none; cursor: pointer; }
+.money-legacy-label { font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
 /* 双栏：金钱 2 列 + 累计确认竖排 */
 .layout-double .money-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .layout-double .money-add { flex-direction: column; align-items: stretch; }
@@ -2744,6 +2763,7 @@ html[data-font="serif"] {
   .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-武器,
   .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-戒指,
   .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-冒险装备,
+  .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-消耗品,
   .equip-layout:not(.base-dialog-layout) .equip-groups > #equip-g-魔宠与坐骑 { grid-column: auto; }
   .card-grid { grid-template-columns: minmax(0, 1fr); }
   /* 金钱面板：手机端由 4 列收为 2 列，输入+按钮竖排占满 */

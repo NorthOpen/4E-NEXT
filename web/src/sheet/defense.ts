@@ -67,7 +67,10 @@ export function autoDefenseBonuses(c: Character): Record<DefenseKey, Partial<Rec
     }
   }
   if (shield?.kind === "shield" && shield.shield) {
-    out.ac.shield = shield.shield.ac ?? 0;
+    const v = shield.shield.ac ?? 0;
+    out.ac.shield = v;
+    // 万律规则：盾牌加值同时适用于 AC 和反射（轻盾 +1 / 重盾 +2），此前漏掉了反射
+    out.ref.shield = v;
   }
   return out;
 }

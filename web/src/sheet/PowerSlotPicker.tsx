@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import EntryCard from "./EntryCard";
 import { POWER_CATEGORIES, powerCategory, type PowerCategoryKey } from "../lib/colors";
 import { classPowerIds, racePowerIds } from "./candidates";
+import { baseClassName, zhName } from "./character";
 import type { Entry } from "../data/types";
 import { DeepSearchField, matchByName, matchDeep } from "./DeepSearch";
 
@@ -47,7 +48,7 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
   const [minLevel, setMinLevel] = useState(fixedLevel ?? Math.max(1, currentLevel));
   const [maxLevel, setMaxLevel] = useState(fixedLevel ?? Math.max(1, currentLevel));
   const [levelMode, setLevelMode] = useState<"current" | "range" | "all">(fixedLevel !== undefined ? "range" : "current");
-  const [sourceMode, setSourceMode] = useState<"default" | "class" | "race" | "path" | "all">(hasPath ? "path" : "default");
+  const [sourceMode, setSourceMode] = useState<"default" | "class" | "class1" | "class2" | "race" | "path" | "all">(hasPath ? "path" : "default");
   const [query, setQuery] = useState("");
   const [deep, setDeep] = useState(false); // 全文搜索开关
 
@@ -56,6 +57,13 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
   // 来源集合走 sheet/candidates 的同源实现（AI 车卡也用这一份，避免两边规则分叉）
   // 混职：合并两个职业（含基础职业名/全名/id 的授予表）
   const classIds = useMemo(() => classPowerIds([classEntry, classEntry2], relations), [classEntry, classEntry2, relations]);
+
+  // 混职：两个职业各自的授予集合，供「来源」按单个职业筛选（如 刺客 / 炽念使 分开看）
+  const hybrid = !!classEntry && !!classEntry2;
+  const classIds1 = useMemo(() => (hybrid ? classPowerIds([classEntry], relations) : null), [hybrid, classEntry, relations]);
+  const classIds2 = useMemo(() => (hybrid ? classPowerIds([classEntry2], relations) : null), [hybrid, classEntry2, relations]);
+  const className1 = hybrid ? zhName(baseClassName(classEntry!.name)) : "";
+  const className2 = hybrid ? zhName(baseClassName(classEntry2!.name)) : "";
 
   const raceIds = useMemo(() => racePowerIds(raceEntry, relations), [raceEntry, relations]);
 
@@ -75,6 +83,8 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
           const inClass = classIds ? classIds.has(p.id) : false;
           const inRace = raceIds ? raceIds.has(p.id) : false;
           if (sourceMode === "class" && !inClass) return false;
+          if (sourceMode === "class1" && !classIds1?.has(p.id)) return false;
+          if (sourceMode === "class2" && !classIds2?.has(p.id)) return false;
           if (sourceMode === "race" && !inRace) return false;
           if (sourceMode === "default") {
             const wantClass = !!classIds;
@@ -88,7 +98,7 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
         return true;
       })
       .sort((a, b) => lv(a) - lv(b));
-  }, [entries, cat, levelMode, minLevel, maxLevel, currentLevel, sourceMode, classIds, raceIds, pathPowerIds, query, deep]);
+  }, [entries, cat, levelMode, minLevel, maxLevel, currentLevel, sourceMode, classIds, classIds1, classIds2, raceIds, pathPowerIds, query, deep]);
 
 
   const { visible, sentinelRef, done } = useIncremental(filtered, 90);
@@ -126,6 +136,8 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
               </button>
             )}
             {classIds && <button type="button" className={sourceMode === "class" ? "sf-chip active" : "sf-chip"} onClick={() => setSourceMode("class")}>仅职业</button>}
+            {hybrid && classIds1 && <button type="button" className={sourceMode === "class1" ? "sf-chip active" : "sf-chip"} title={"只看" + className1 + "的威能"} onClick={() => setSourceMode("class1")}>仅{className1}</button>}
+            {hybrid && classIds2 && <button type="button" className={sourceMode === "class2" ? "sf-chip active" : "sf-chip"} title={"只看" + className2 + "的威能"} onClick={() => setSourceMode("class2")}>仅{className2}</button>}
             {raceIds && <button type="button" className={sourceMode === "race" ? "sf-chip active" : "sf-chip"} onClick={() => setSourceMode("race")}>仅种族</button>}
             <button type="button" className={sourceMode === "all" ? "sf-chip active" : "sf-chip"} onClick={() => setSourceMode("all")}>全部</button>
             {!hasSourceFilter && !hasPath && <span className="sf-hint">未选择职业/种族</span>}

@@ -178,10 +178,13 @@ export function migrateCharacter(c: Partial<Character>): Character {
       ? { level: base.standardShopping.level }
       : undefined,
     equipmentEnhance: base.equipmentEnhance ?? {},
+    // 补充槽位档位：旧存档没有该字段，缺省为空（等价于全部取第 1 档，余额口径不变）
+    extraSlotEnhance: (base as { extraSlotEnhance?: Record<string, number> }).extraSlotEnhance ?? {},
     // 伤害骰等级调整（键 = 装备槽位下标，值 = 提升/降低的级数；0/缺省 = 基础骰）
     weaponDieSteps: (base as { weaponDieSteps?: Record<number, number> }).weaponDieSteps ?? {},
     otherSlots: base.otherSlots ?? [],
     consumableSlots: base.consumableSlots ?? [],
+    consumableQty: (base as { consumableQty?: Record<number, number> }).consumableQty ?? {},
     wondrousSlots: (() => {
       const fromField = (base as { wondrousSlots?: (string | undefined)[] }).wondrousSlots ?? [];
       if (fromField.length) return fromField;
@@ -289,10 +292,14 @@ export interface Character {
   classFeatureChoices: Record<string, string | string[]>; // 职业特性「选择一个」的选项（键 = "职业ID::特性标题"，值 = 所选选项名；多选型如戏法为字符串数组）
   equipmentSlots: (string | undefined)[];
   adventureItems: { id?: string; name: string; cost: number; /** 铜币整数（gear 精确价）；缺省时按 cost×100 处理 */ costCp?: number; weightLb?: number; custom?: boolean; /** 免费获得：不计入「自动花销」 */ free?: boolean }[];
-  money: { earned: number; spent: number };
+  // money.spent = 旧版未拆分的手动花销历史基数；spentEntries = 可增删改的明细条目（缺省 = 无条目）
+  money: { earned: number; spent: number; spentEntries?: MoneyEntry[] };
   /** 标准购物开关：{ level } = 已开启并用该等级查「标准起始装备总值」；undefined = 未开启 */
   standardShopping?: { level: number };
   equipmentEnhance: Record<number, number>;
+  // 补充槽位（奇物/其他/消耗品/伙伴装备）的档位选择：键 = "组:下标"（如 "wondrous:0"），值 = 第几档（1 起）。
+  // 与固定槽位的 equipmentEnhance 分开存放——两组的下标各自从 0 起，共用一个 Record<number> 会撞车。
+  extraSlotEnhance?: Record<string, number>;
   // 伤害骰等级调整：键 = 装备槽位下标（0/1 = 主手/副手），值 = 相对基础伤害骰提升的级数
   // （负数 = 降低）。体型放大、专长/职业特性「伤害骰提升一级」之类都记在这里，
   // 换武器后调整仍跟槽位走；未记录的槽位视为 0 级。
@@ -300,6 +307,8 @@ export interface Character {
   baseItems: Record<number, string>;
   otherSlots: (string | undefined)[];
   consumableSlots: (string | undefined)[];
+  // 消耗品槽位数量：键 = 槽位下标，值 = 份数（缺省 1）。同一消耗品买多份不必占多个槽位；清空槽位时该键一并清除。
+  consumableQty?: Record<number, number>;
   wondrousSlots: (string | undefined)[];
   // 魔宠与坐骑 · 本体：生物库里的魔宠/坐骑/伙伴（存 creature 条目 id，展示其生物数据卡）
   companionBeastSlots: (string | undefined)[];
@@ -447,10 +456,12 @@ export function defaultCharacter(): Character {
     adventureItems: [{ name: "", cost: 0 }, { name: "", cost: 0 }],
     money: { earned: 0, spent: 0 },
     equipmentEnhance: {},
+    extraSlotEnhance: {},
     weaponDieSteps: {},
     baseItems: {},
     otherSlots: [],
     consumableSlots: [],
+    consumableQty: {},
     wondrousSlots: [],
     companionBeastSlots: [undefined],
     companionSlots: [],
@@ -912,6 +923,15 @@ export type SpeedMods = {
 
 export function emptySpeedMods(): SpeedMods {
   return { power: 0, feat: 0, item: 0 };
+}
+
+// 手动花销明细条目：一笔可独立编辑/删除的花销。
+// 旧版只有 money.spent 累计数（无法拆分），该数保留为「历史基数」；新增加的花销全部落成条目。
+// 总手动花销 = money.spent + Σ(spentEntries.amount)。
+export interface MoneyEntry {
+  id: string;
+  label: string;  // 备注（可为空，面板里可补）
+  amount: number; // 金额 gp（非负）
 }
 
 // —— 详情弹窗「自定义」列 ——
