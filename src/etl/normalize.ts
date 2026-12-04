@@ -191,6 +191,13 @@ function normalizeOne(t: RawTiddler): Normalized {
 
 const EXCLUDE_FROM_OUTPUT = new Set(["meta", "unknown"]);
 
+// tabs 壳页的正文可能直接以 <<tabs>> 开头，也可能被 <$scrollable> 包裹（如「剑法师 Swordmage」
+// 「机关术士 Artificer」）。只按 startsWith("<<tabs") 判断会漏掉后者，正文页被删除后壳页只剩
+// 动态威能列表，职业特性（含起始HP/每级HP/回复力/防御加值）全部丢失。
+function isTabsShell(text: string): boolean {
+  return /^\s*(?:<\$scrollable\b[^>]*>\s*)?<<tabs\b/.test(text);
+}
+
 // 职业正文合并：基础职业存在两份——正文页（无标签、id 为纯中文、含完整职业数据，如「诗人」）
 // 与 tabs 壳页（带「职业」标签、id 为「中文 英文」、正文只有 <<tabs>> 动态威能列表，如「诗人 Bard」）。
 // 将正文页 sourceText 合并进壳页（保留壳页的 id/标签/字段），删除正文页条目。
@@ -219,7 +226,7 @@ function mergeIntroPages(items: Normalized[]): Normalized[] {
     }
     for (const g of group) {
       if (g === intro) continue;
-      if (g.sourceText.trimStart().startsWith("<<tabs") && intro.sourceText.length > g.sourceText.length) {
+      if (isTabsShell(g.sourceText) && intro.sourceText.length > g.sourceText.length) {
         g.sourceText = intro.sourceText;
       }
       out.push(g);
@@ -287,6 +294,14 @@ export function runNormalize(): Record<string, number> {
 
   for (const [cat, items] of Object.entries(byCat)) {
     const cleaned = mergeIntroPages(items);
+    // 职业卡头依赖这两行自动推导生命值；缺失时车卡器会把起始生命显示为 0。
+    // 数据源改版（如 tabs 壳页换了外层宏）时在这里报警，而不是等用户发现。
+    if (cat === "class") {
+      const noHp = cleaned.filter((n) => !/起始HP[：:]/.test(n.sourceText) || !/每级增加HP[：:]/.test(n.sourceText));
+      if (noHp.length > 0) {
+        console.warn("[normalize] 职业条目缺少起始HP/每级增加HP：" + noHp.map((n) => n.id).join("、"));
+      }
+    }
     // 派生层：保持现有结构/格式逐字节不变（前端 loaders 依赖，勿改）
     writeJson(join(CATEGORIES_DIR, cat + ".json"), cleaned);
 
