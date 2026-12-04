@@ -739,13 +739,11 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 .export-heading-icon { flex: none; font-size: 22px; color: var(--md-sys-color-primary); }
 .export-heading-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .dialog-save-export-title { font-size: 16px; font-weight: var(--fw-heading); color: var(--md-sys-color-on-surface); }
-.dialog-save-export-sub { margin: 0; font-size: 12px; color: var(--md-sys-color-on-surface-variant); line-height: 1.5; }
 .export-group { display: flex; flex-direction: column; gap: 10px; }
 .export-group-head { display: flex; align-items: center; gap: 8px; }
 .export-group-head .material-symbols-outlined { font-size: 18px; color: var(--md-sys-color-primary); }
 .export-group-label { font-size: 14px; font-weight: var(--fw-subheading); color: var(--md-sys-color-on-surface); }
-.export-group .hint { margin: 0; line-height: 1.6; }
-.export-group md-filled-button, .export-group md-filled-tonal-button { align-self: flex-start; }
+.export-group md-filled-button { align-self: flex-start; }
 .export-format-seg { display: flex; width: 100%; }
 .export-format-seg .md3-seg-btn { flex: 1 1 0; }
 .export-mode-list { display: flex; flex-direction: column; gap: 4px; }

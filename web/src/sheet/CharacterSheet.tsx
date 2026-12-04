@@ -38,11 +38,12 @@ import { wikiToHtml, classTraitHtml, classFeaturesHtml, classSummary, raceTraitH
 import { BASE_WEAPONS, BASE_ARMORS, BASE_IMPLEMENTS, BASE_SHIELDS, findBaseItem, baseItemId, traitsText, type BaseWeapon, type BaseImplement } from "../lib/baseitems";
 import { damageDieStepRange, formatDieStep, shiftDamageDie } from "../lib/damageDice";
 import { priceForLevel, itemLevels, enhancementBonusForLevel } from "../lib/levelprices";
+import { ritualMarketPrice } from "../lib/ritual";
 import { POWER_CATEGORIES, POWER_COLORS, ITEM_COLOR, FEAT_COLOR } from "../lib/colors";
 import PickerModal from "./PickerModal";
 import ClassPickerModal from "./ClassPickerModal";
 import SheetDialog from "../components/SheetDialog";
-import RitualPicker, { ritualMarketPrice } from "./RitualPicker";
+import RitualPicker from "./RitualPicker";
 import { themeStarting, themeStartingPowers, themeExtraPowers, themeOptionalPowers, tierLevel, splitThemeSections, THEME_MECH_START, type ThemeSection } from "./theme";
 import { CustomBonusEditor, OtherLink } from "../components/CustomBonusEditor";
 // 备注胶囊：与速览页最底部的「备注」是同一块组件、同一份数据（Character.glanceNotes）

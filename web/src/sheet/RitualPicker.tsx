@@ -2,16 +2,10 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useIncremental } from "../lib/incremental";
 import type { Entry } from "../data/types";
+import { ritualMarketPrice } from "../lib/ritual";
 import { SmartHover } from "./SmartHover";
 import EntryCard from "./EntryCard";
 import { DeepSearchField, matchByName, matchDeep } from "./DeepSearch";
-
-// 从仪式正文解析「市场价格：N gp」（正文以 '' 粗体标记包裹数字，如「市场价格：''1,200gp」）
-export function ritualMarketPrice(e?: Entry): number {
-  if (!e) return 0;
-  const m = e.sourceText.match(/市场价格：''?\s*([\d,]+)gp/);
-  return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0;
-}
 
 // 关键技能：去掉「（无检定）」括注并按「或」拆分为基础技能集合（「神秘或自然」→ 神秘/自然）
 function baseSkills(s: string | undefined): string[] {

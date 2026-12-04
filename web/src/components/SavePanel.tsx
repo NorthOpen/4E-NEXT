@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
-import { Divider, FilledButton, FilledTonalButton, LinearProgress, Radio, TextButton } from "./md";
+import { Divider, FilledButton, LinearProgress, Radio, TextButton } from "./md";
 import type { ExportFormat } from "../lib/exportImage";
 import type { Character } from "../sheet/character";
 import type { CharacterExportMode } from "../lib/characterExport";
 import { summarizeCharacterResources } from "../lib/characterExport";
+import type { TextExportFormat } from "../lib/characterText";
 import type { SavedCard } from "../lib/storage";
 
 interface Props {
@@ -26,27 +27,36 @@ interface Props {
   onExportImage: (format: ExportFormat) => Promise<void>;
   /** 导出当前人物卡的 JSON 存档；full 模式附带资源条目 */
   onExportJson: (mode: CharacterExportMode) => Promise<void>;
+  /** 导出当前人物卡为文字文档（Markdown / TXT，App 负责生成与保存） */
+  onExportText: (format: TextExportFormat) => Promise<void>;
 }
 
-const IMAGE_FORMATS: { value: ExportFormat; label: string; hint: string }[] = [
-  { value: "png", label: "PNG", hint: "无损图片，适合分享。" },
-  { value: "jpg", label: "JPG", hint: "有损压缩，文件更小。" },
-  { value: "pdf", label: "PDF", hint: "按 A4 分页，适合打印。" },
+const IMAGE_FORMATS: { value: ExportFormat; label: string }[] = [
+  { value: "png", label: "PNG" },
+  { value: "jpg", label: "JPG" },
+  { value: "pdf", label: "PDF" },
+];
+
+const TEXT_FORMATS: { value: TextExportFormat; label: string }[] = [
+  { value: "markdown", label: "Markdown" },
+  { value: "txt", label: "TXT" },
 ];
 
 export default function SavePanel(props: Props) {
-  const { cards, activeId, char, onSwitch, onSaveCard, onRename, onDelete, onNewCard, onImportFile, onExportImage, onExportJson } = props;
+  const { cards, activeId, char, onSwitch, onSaveCard, onRename, onDelete, onNewCard, onImportFile, onExportImage, onExportJson, onExportText } = props;
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState("");
   const [exportFormat, setExportFormat] = useState<ExportFormat>("png");
   const [exporting, setExporting] = useState(false);
+  const [textFormat, setTextFormat] = useState<TextExportFormat>("markdown");
+  const [textBusy, setTextBusy] = useState(false);
+  const [textError, setTextError] = useState("");
   const [jsonMode, setJsonMode] = useState<CharacterExportMode>("standard");
   const [jsonBusy, setJsonBusy] = useState(false);
   const [jsonError, setJsonError] = useState("");
   const importRef = useRef<HTMLInputElement>(null);
 
   const summary = useMemo(() => summarizeCharacterResources(char), [char]);
-  const imageHint = IMAGE_FORMATS.find((f) => f.value === exportFormat)?.hint ?? "";
 
   function confirmRename() {
     const name = renameText.trim();
@@ -61,6 +71,24 @@ export default function SavePanel(props: Props) {
     } finally {
       setExporting(false);
     }
+  }
+
+  async function runTextExport() {
+    setTextBusy(true);
+    setTextError("");
+    try {
+      await onExportText(textFormat);
+    } catch (e) {
+      setTextError(e instanceof Error ? e.message : "导出失败，请重试。");
+    } finally {
+      setTextBusy(false);
+    }
+  }
+
+  function chooseTextFormat(format: TextExportFormat) {
+    if (textBusy) return;
+    setTextFormat(format);
+    setTextError("");
   }
 
   async function runJsonExport() {
@@ -98,7 +126,7 @@ export default function SavePanel(props: Props) {
                 e.target.value = "";
               }}
             />
-            <TextButton onClick={() => importRef.current?.click()}>导入存档</TextButton>
+            <TextButton onClick={() => importRef.current?.click()}>导入存档（.json 文件）</TextButton>
             <TextButton onClick={onNewCard}>新建人物卡</TextButton>
           </div>
         </div>
@@ -143,7 +171,6 @@ export default function SavePanel(props: Props) {
           <span className="material-symbols-outlined export-heading-icon">download</span>
           <div className="export-heading-text">
             <div className="dialog-save-export-title">导出人物卡</div>
-            <p className="dialog-save-export-sub">图片用于分享，存档用于备份。</p>
           </div>
         </div>
 
@@ -152,7 +179,6 @@ export default function SavePanel(props: Props) {
             <span className="material-symbols-outlined">add_photo_alternate</span>
             <span className="export-group-label">图片 / PDF</span>
           </div>
-          <p className="hint">{imageHint}</p>
           <div className="md3-seg export-format-seg" role="group" aria-label="图片格式">
             {IMAGE_FORMATS.map((f) => (
               <button
@@ -169,6 +195,33 @@ export default function SavePanel(props: Props) {
           <FilledButton disabled={exporting} onClick={() => void runExport()}>
             <span className="material-symbols-outlined" slot="icon">download</span>
             {exporting ? "导出中…" : "导出图片"}
+          </FilledButton>
+        </div>
+
+        <Divider />
+
+        <div className="export-group">
+          <div className="export-group-head">
+            <span className="material-symbols-outlined">description</span>
+            <span className="export-group-label">文字文档</span>
+          </div>
+          <div className="md3-seg export-format-seg" role="group" aria-label="文字文档格式">
+            {TEXT_FORMATS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                className={"md3-seg-btn" + (textFormat === f.value ? " on" : "")}
+                aria-pressed={textFormat === f.value}
+                onClick={() => chooseTextFormat(f.value)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+          {textError && <p className="export-error" role="alert">{textError}</p>}
+          <FilledButton disabled={textBusy} onClick={() => void runTextExport()}>
+            <span className="material-symbols-outlined" slot="icon">download</span>
+            {textBusy ? "正在生成…" : "导出文字文档"}
           </FilledButton>
         </div>
 
@@ -213,10 +266,10 @@ export default function SavePanel(props: Props) {
           {jsonBusy && <LinearProgress className="export-progress" aria-label="正在读取资源数据" indeterminate />}
           {jsonError && <p className="export-error" role="alert">{jsonError}</p>}
 
-          <FilledTonalButton disabled={jsonBusy} onClick={() => void runJsonExport()}>
+          <FilledButton disabled={jsonBusy} onClick={() => void runJsonExport()}>
             <span className="material-symbols-outlined" slot="icon">download</span>
             {jsonBusy ? "正在打包…" : jsonMode === "full" ? "导出全量存档" : "导出存档"}
-          </FilledTonalButton>
+          </FilledButton>
         </div>
       </div>
     </div>

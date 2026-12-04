@@ -232,6 +232,8 @@ function filtersFor(filename) {
   if (ext === ".pdf") return [{ name: "PDF 文档", extensions: ["pdf"] }];
   if (ext === ".png") return [{ name: "PNG 图片", extensions: ["png"] }];
   if (ext === ".jpg" || ext === ".jpeg") return [{ name: "JPEG 图片", extensions: ["jpg", "jpeg"] }];
+  if (ext === ".md" || ext === ".markdown") return [{ name: "Markdown 文档", extensions: ["md", "markdown"] }];
+  if (ext === ".txt") return [{ name: "文本文件", extensions: ["txt"] }];
   if (ext === ".d4e") return [{ name: "4E 资源包", extensions: ["d4e"] }];
   return [{ name: "JSON 文件", extensions: ["json"] }];
 }

@@ -120,6 +120,18 @@ function unwrapRitualDiv(text: string): string {
 }
 
 /**
+ * 从仪式正文解析「市场价格：N gp」（正文里写作 市场价格：''1,200gp）。
+ *
+ * 放在 lib 而不是 RitualPicker：金钱面板要按市场价把已学仪式计入自动花销，
+ * 文字导出也要同一份价格 —— UI 组件不该成为数据解析的唯一入口。
+ */
+export function ritualMarketPrice(entry?: { sourceText?: string }): number {
+  if (!entry?.sourceText) return 0;
+  const m = entry.sourceText.match(/市场价格：''?\s*([\d,]+)gp/);
+  return m ? parseInt(m[1].replace(/,/g, ""), 10) : 0;
+}
+
+/**
  * 拆解一条仪式词条的头部。
  * 优先用带 ritualinfo 的那一版文本（词条数据用 sourceText，私设条目用 details）。
  */

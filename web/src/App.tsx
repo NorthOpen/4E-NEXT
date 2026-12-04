@@ -18,6 +18,7 @@ import ReviewView from "./ReviewView";
 import GmAiView from "./GmAiView";
 import { loadCards, saveCards, loadActiveId, saveActiveId, safeSetItem, uid, type SavedCard } from "./lib/storage";
 import { buildCharacterExport, characterExportFileName, type CharacterExportFile, type CharacterExportMode } from "./lib/characterExport";
+import { buildCharacterTextExport, characterTextFileName, type TextExportFormat } from "./lib/characterText";
 import { defaultCharacter, migrateCharacter, type Character } from "./sheet/character";
 import { GUIDE_CARD_NAME, GUIDE_STEPS, guideStepIndex, guideSteps as guideStepsFor, loadGuideRun, saveGuideRun, type GuideRun } from "./lib/guide";
 import { SYNC_APPLIED_EVENT } from "./lib/sync";
@@ -462,6 +463,19 @@ function Shell() {
     if (!result.ok && !result.canceled) throw new Error("写入文件失败：" + result.reason);
   }
 
+  // 导出文字文档：人物页全部板块 + 威能/专长/装备/仪式全文，按所选格式排版成 Markdown 或纯文本。
+  // 与 JSON 存档不同，这里不要求先在人物页 —— 数据直接从 char 与词条缓存里取。
+  async function exportText(format: TextExportFormat) {
+    let text: string;
+    try {
+      text = await buildCharacterTextExport(char, format);
+    } catch {
+      throw new Error("读取资源数据失败，请检查网络后重试。");
+    }
+    const result = await platform.files.saveText(characterTextFileName(char, format), text);
+    if (!result.ok && !result.canceled) throw new Error("写入文件失败：" + result.reason);
+  }
+
   // 导入存档：解析并覆盖当前卡片（校验格式）
   function importSave(file: File) {
     const reader = new FileReader();
@@ -670,6 +684,7 @@ function Shell() {
                 onImportFile: importSave,
                 onExportImage: exportCardImage,
                 onExportJson: exportSave,
+                onExportText: exportText,
               }}
               isMobile={isMobile}
             />
@@ -797,6 +812,7 @@ function Shell() {
             onImportFile={importSave}
             onExportImage={exportCardImage}
             onExportJson={exportSave}
+            onExportText={exportText}
           />
         </SheetDialog>
       )}

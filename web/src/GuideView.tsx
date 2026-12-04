@@ -13,6 +13,7 @@ import { GUIDE_CHAPTER_LABEL, guideLockedPickers, guideTaskDone, type GuideStep 
 import type { Character } from "./sheet/character";
 import type { ExportFormat } from "./lib/exportImage";
 import type { CharacterExportMode } from "./lib/characterExport";
+import type { TextExportFormat } from "./lib/characterText";
 import type { SavedCard } from "./lib/storage";
 
 // 导引模式页面（新手教程的宿主）。
@@ -60,6 +61,7 @@ interface Props {
     onImportFile: (file: File) => void;
     onExportImage: (format: ExportFormat) => Promise<void>;
     onExportJson: (mode: CharacterExportMode) => Promise<void>;
+    onExportText: (format: TextExportFormat) => Promise<void>;
   };
   isMobile: boolean;
 }
