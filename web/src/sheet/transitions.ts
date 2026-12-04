@@ -7,10 +7,10 @@
 
 import type { Entry } from "../data/types";
 import { isHybridTalentFeat } from "../lib/hybrid";
-import { applyCharacterLevel, grantedPowerSlot, purchaseAbilities, setFeatSlot, setPowerSlot, syncAbilityScores, type Character, type PowerSlots } from "./character";
+import { applyCharacterLevel, purchaseAbilities, setFeatSlot, setPowerSlot, syncAbilityScores, type Character, type PowerSlots } from "./character";
 import { paragonAutoPowers, powerSlotCatOf, powerSlotLevels, type Relations } from "./candidates";
 import { parseSubraceInfo } from "../lib/wikirender";
-import { featGrantedPowers, featPrereqClassFeature, featReplacementInfo } from "./featEffects";
+import { featGrantedPowers, featGrantedPowerSlot, featReplacementInfo } from "./featEffects";
 import { hybridPowerPoints, psionicPowerPoints } from "./powerpoints";
 import { featChoiceInfo } from "./proficiency";
 import { abilityBoostCounts, clampLevel, normAbilityGrowth, normAbilityScores, reconcileAbilities, xpForLevel } from "./leveling";
@@ -67,7 +67,7 @@ const SLOT_KEYS: (keyof PowerSlots)[] = ["atWill", "encounter", "daily", "utilit
  *   ① 先摘掉该槽位旧专长赠送的威能（否则换专长会把旧威能留在面板上）
  *   ② 写入专长、清掉该槽位旧的选择型选项
  *   ③ 替换型专长不自动加威能（由用户在人物页挑替换哪个槽位）；
- *      其余按人物页同一套规则把赠送威能放进面板（前提带职业特性的进「种族/职业威能」）
+ *      其余按人物页同一套规则把赠送威能放进面板（featGrantedPowerSlot：额外威能进「种族/职业威能」）
  * 需要玩家补选项（武器/法器/混职天赋）时只提示、不猜 —— 那是玩家的选择。
  */
 export function applyFeatPick(char: Character, index: number, feat: Entry, lookup: (t: string) => Entry | undefined): FeatPickOutcome {
@@ -95,12 +95,11 @@ export function applyFeatPick(char: Character, index: number, feat: Entry, looku
   const powers = featGrantedPowers(feat, lookup);
   if (powers.length === 0) return { char: base, granted: [], needsChoice, needsReplacement: false };
 
-  const toSpecial = featPrereqClassFeature(feat);
   const used = new Set<string>();
   for (const c of SLOT_KEYS) for (const id of powerSlots[c]) if (id) used.add(id);
   for (const pw of powers) {
     if (used.has(pw.id)) continue;
-    const cat = toSpecial ? "special" : grantedPowerSlot(pw.usage, pw.powerKind, pw.name);
+    const cat = featGrantedPowerSlot(feat, pw);
     if (!cat) continue;
     const arr = [...powerSlots[cat]];
     const i = arr.findIndex((x) => !x);

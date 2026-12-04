@@ -11,7 +11,7 @@ import { LEVELS, levelFromXp, xpForLevel, clampAbilityScore, clampLevel, deriveA
 import { powerSlotLevels, paragonPowerIds } from "./candidates";
 import { applyParagonPick, syncParagonPowers, forgetParagonGrant } from "./transitions";
 import { buildPrereqCtx, checkPrereq } from "./prereq";
-import { featGrantedPowers, featReplacementInfo, featPrereqClassFeature } from "./featEffects";
+import { featGrantedPowers, featGrantedPowerSlot, featReplacementInfo } from "./featEffects";
 import PowerSlotPicker from "./PowerSlotPicker";
 import FeatSlotPicker from "./FeatSlotPicker";
 import FeatChoiceDialog from "./FeatChoiceDialog";
@@ -6173,17 +6173,17 @@ export default function CharacterSheet({
 
   // —— 专长赠送威能 / 威能替换 ——
   // 选择专长时把赠送威能加入面板，并记录「专长槽位 → 赠送威能 id」，清空/更换专长时据此移除。
-  // 前提与职业特性相关的专长（如「引导神力」类专长）赠送的威能送入「种族/职业威能」；其余按威能后缀/用法归类。
+  // 前提与职业特性相关的专长（如「引导神力」类专长）、以及「你可以使用[[X]]作为每日威能」授予的额外威能，
+  // 都送入「种族/职业威能」；其余按威能后缀/用法归类（判定统一在 featEffects.featGrantedPowerSlot）。
   const addFeatGrantedPowers = (idx: number, feat: Entry, powers: Entry[]) => {
     if (!powers || powers.length === 0) return;
-    const toSpecial = featPrereqClassFeature(feat);
     setChar((p) => {
       const slots = { ...p.powerSlots };
       const used = new Set<string>();
       for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
       for (const pw of powers) {
         if (!pw || used.has(pw.id)) continue;
-        const cat = toSpecial ? "special" : grantedPowerSlot(pw.usage, pw.powerKind, pw.name);
+        const cat = featGrantedPowerSlot(feat, pw);
         if (!cat) continue;
         const arr = [...slots[cat]];
         const i = arr.findIndex((x) => !x);
@@ -7179,13 +7179,12 @@ export default function CharacterSheet({
       let slots = p.powerSlots;
       const featGrantedPowerIds = { ...p.featGrantedPowerIds };
       for (const { idx, feat, powers } of missingByIdx) {
-        const toSpecial = featPrereqClassFeature(feat);
         const used = new Set<string>();
         for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
         const added: string[] = [];
         for (const pw of powers) {
           if (!pw || used.has(pw.id)) continue;
-          const cat = toSpecial ? "special" : grantedPowerSlot(pw.usage, pw.powerKind, pw.name);
+          const cat = featGrantedPowerSlot(feat, pw);
           if (!cat) continue;
           const arr = [...slots[cat]];
           const i = arr.findIndex((x) => !x);

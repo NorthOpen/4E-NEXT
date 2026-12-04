@@ -22,6 +22,7 @@
     "pipeline": "tsc && node dist/cli.js all",
     "verify:workspace": "node scripts/verify-workspace.mjs",
     "test:webdav": "node --test android/scripts/webdav-contract.test.mjs android/scripts/sync-transport.test.mjs",
+    "test:feat-effects": "node web/scripts/feat-effects-selftest.mjs",
     "release:android": "node android/scripts/make-release.mjs",
     "smoke:android": "node android/scripts/smoke.mjs"
   },
