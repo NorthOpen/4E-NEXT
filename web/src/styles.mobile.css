@@ -581,12 +581,13 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
   }
   /* md-* 组件内部的输入字号由组件令牌决定，改 font-size 没用，要覆盖令牌 */
   .gl-num-field { --md-outlined-text-field-input-text-size: 16px; }
+  /* 语言快选的小箭头在触屏上要够大，20px 按起来容易落空 */
+  .lang-pick { width: 28px; }
+  .lang-pick .material-symbols-outlined { font-size: 20px; }
   /* 备注（人物页 / 速览页共用）的编辑框同样是文字输入位，16px 才不触发 iOS 聚焦缩放 */
   .note-edit { --md-outlined-text-field-input-text-size: 16px; }
   /* 防御加值格的输入框固定 44px 宽，16px 字号写不下两位数，稍微放宽 */
   .def-bonus-item input { width: 52px; }
-  /* 混职防御选择：下拉框高度跟着 16px 字号走，避免文字被压扁 */
-  .hybrid-def-row .rb-select { height: 34px; }
   /* 速览的数字框同理，宽度跟着字号一起放 */
   .gl-plain-num { width: 52px; }
 }
@@ -670,11 +671,6 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
    仍只在 ≤768px 生效，桌面端一个像素都不动。
    ====================================================================== */
 
-/* GlanceVitals 为「临时回复值」加的分组壳。桌面端不改变任何排布：display: contents
-   让标签与步进器继续直接参与外层 .gl-line 的 flex 排版，与包这一层之前完全一致。
-   这条必须写在下面的媒体查询之前 —— 同特异性的规则后写者胜，否则会把窄屏的 flex 盖掉。 */
-.gl-line-group { display: contents; }
-
 @media (max-width: 768px) {
   /* ===== A. 空白塌陷 ===== */
 
@@ -702,13 +698,6 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
      这一格按内容宽收缩成 266px，比「姓名」窄 78px 还整体右移。
      让它铺满整列，与其它字段左对齐（立绘框 .portrait-frame 排除在外）。 */
   .portrait-col > div:not(.portrait-frame) { width: 100%; min-width: 0; }
-
-  /* 速览「回复力」那一行里塞了两组信息：回复力本身（数值 / 圆点 / 使用按钮）
-     与临时回复值（标签 + 步进器）。窄屏换行时标签落在上一行末尾、步进器掉到
-     下一行开头，两者分家，读不出「− 0 ＋」是在调哪个数。
-     GlanceVitals 把后者包进 .gl-line-group：这里整组换行。桌面端该元素是
-     display: contents（见上方无断点规则），排布与改动前完全一致。 */
-  .gl-line-group { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   /* 技能面板：原来靠 flex-wrap 让加值输入框按剩余空间自动折行，
      17 行里因此出现三种行高，扫读时眼睛没法顺着列往下走。

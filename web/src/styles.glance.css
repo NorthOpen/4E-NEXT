@@ -260,6 +260,12 @@
 
 /* ---- 通用行 ---- */
 .gl-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 「使用回复力 + 临时回复值」占满一整行：回复力数值 / 圆点一多（高等级满槽），
+   按钮会把「临时回复值」的标签挤到上一行行尾、步进器掉到下一行，读起来像在调别的数。
+   整组另起一行后，第二行固定是「按钮 + 临时回复值」。 */
+.gl-surge-actions { display: flex; align-items: center; gap: 8px; flex: 1 1 100%; flex-wrap: wrap; }
+/* 临时回复值的标签和步进器是一组，任何时候都不许拆到两行 */
+.gl-line-group { display: inline-flex; align-items: center; gap: 8px; }
 .gl-line-label { font-size: 12px; font-weight: var(--fw-label); color: var(--md-sys-color-on-surface-variant); }
 .gl-line-hint { font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
 .gl-line-hint.danger { color: var(--md-sys-color-error); }

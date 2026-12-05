@@ -193,6 +193,34 @@ function Shell() {
   const skipAutoSave = useRef(false);
   const activeIdRef = useRef(activeId);
   activeIdRef.current = activeId;
+  // 自动保存是 400ms 防抖；切档 / 新建 / 删除卡会换 activeId，effect 的 cleanup 会把还没落盘的定时器清掉，
+  // 用户「改完马上切档」那次编辑就丢了（语言这类改一格就走开的字段最容易中招）。
+  // 所以这些入口先调 flushCardSave() 把当前 char 立刻写回当前卡。
+  const charRef = useRef(char);
+  charRef.current = char;
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** 把「当前 char 的最新内容」合并进卡片列表（不动别的卡）：切档 / 新建 / 删除前先过这一道 */
+  function withFlushedActive(list: SavedCard[]): SavedCard[] {
+    const id = activeIdRef.current;
+    if (!id) return list;
+    const snapshot = charRef.current;
+    return list.map((c) => (c.id === id ? { ...c, char: snapshot, updatedAt: Date.now() } : c));
+  }
+
+  /** 立刻把当前 char 写回当前卡（不等防抖） */
+  function flushCardSave() {
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (!activeIdRef.current) return;
+    setCards((p) => {
+      const next = withFlushedActive(p);
+      saveCards(next);
+      return next;
+    });
+  }
 
   // 自动保存：char 变更防抖写回当前卡
   useEffect(() => {
@@ -200,14 +228,20 @@ function Shell() {
       skipAutoSave.current = false;
       return;
     }
-    const t = setTimeout(() => {
+    saveTimerRef.current = setTimeout(() => {
+      saveTimerRef.current = null;
       setCards((p) => {
         const next = p.map((c) => (c.id === activeId ? { ...c, char, updatedAt: Date.now() } : c));
         saveCards(next);
         return next;
       });
     }, 400);
-    return () => clearTimeout(t);
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
   }, [char, activeId]);
 
   // 首次打开自动播放教学模式。延后一拍再开：首屏要把导航渲染出来，
@@ -324,6 +358,8 @@ function Shell() {
   function switchCard(id: string) {
     const target = cards.find((c) => c.id === id);
     if (!target) return;
+    // 切走之前先把当前卡的改动落盘（防抖还没到点的话，不落就丢了）
+    flushCardSave();
     setChar(target.char);
     setActiveId(id);
     saveActiveId(id);
@@ -340,10 +376,17 @@ function Shell() {
    * AI 页会先把「目标等级的空白卡」准备好再调这里，所以切过去之后 AI 的落子就直接写进这张新卡。
    */
   function addCardWith(c: Character) {
+    // 新列表要基于「已落盘」的那份，否则当前卡刚改的内容会被渲染快照覆盖掉
     const card: SavedCard = { id: uid(), name: "角色 " + (cards.length + 1), char: c, updatedAt: Date.now() };
-    const next = [...cards, card];
-    setCards(next);
-    saveCards(next);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setCards((p) => {
+      const next = [...withFlushedActive(p), card];
+      saveCards(next);
+      return next;
+    });
     setChar(c);
     setActiveId(card.id);
     saveActiveId(card.id);
@@ -352,8 +395,15 @@ function Shell() {
   function deleteCard(id: string) {
     if (cards.length <= 1) return;
     const rest = cards.filter((c) => c.id !== id);
-    setCards(rest);
-    saveCards(rest);
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setCards((p) => {
+      const next = withFlushedActive(p).filter((c) => c.id !== id);
+      saveCards(next);
+      return next;
+    });
     if (activeId === id) {
       const next = rest[0];
       setChar(next.char);

@@ -43,8 +43,8 @@ android {
         // 好处很实在——省掉一批 API 24~30 的兼容分支，且分区存储/照片选择器行为统一。
         minSdk = 31
         targetSdk = 36
-        versionCode = 402
-        versionName = "0.4.2"
+        versionCode = 403
+        versionName = "0.4.3"
     }
 
     androidResources {

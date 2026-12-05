@@ -2311,15 +2311,16 @@ md-dialog.sheet-dialog-boost [slot="actions"] { flex-wrap: wrap; }
 .attr-shortcut:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
 .attr-shortcut .material-symbols-outlined { font-size: 13px; line-height: 1; }
 
-/* 种族放最后，用 tertiary 容器色与两个主控制区分 */
-.attr-cell.race { background: var(--md-sys-color-tertiary-container); color: var(--md-sys-color-on-tertiary-container); }
-.attr-cell.race.muted { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); }
-.attr-cell.race:not(.static):hover { background: color-mix(in srgb, var(--md-sys-color-on-tertiary-container) 6%, var(--md-sys-color-tertiary-container)); }
+/* 种族格和上面两格共用同一条工具条表面（.attr-toolbar 的 surface-container）：
+   不再单独上 tertiary 容器色 —— 那一抹底色只跟主题里的第三色走，换配色 / 换皮肤时和上下两格对不上。
+   没有可选项时只把文字退到次级色，表示「未选择」。 */
+.attr-cell.race { background: transparent; color: var(--md-sys-color-on-surface); }
+.attr-cell.race.muted { background: transparent; color: var(--md-sys-color-on-surface-variant); }
+.attr-cell.race:not(.static):hover { background: var(--md-sys-color-surface-container-high); }
 .attr-cell.race.muted:not(.static):hover { background: var(--md-sys-color-surface-container-high); }
-.attr-cell.race .attr-cell-label { color: var(--md-sys-color-on-tertiary-container); opacity: .78; }
+.attr-cell.race .attr-cell-value { color: var(--md-sys-color-on-surface); }
+.attr-cell.race .attr-cell-mark { color: var(--md-sys-color-on-surface-variant); }
 .attr-cell.race.muted .attr-cell-label { color: var(--md-sys-color-on-surface-variant); }
-.attr-cell.race .attr-cell-value { color: var(--md-sys-color-on-tertiary-container); }
-.attr-cell.race .attr-cell-mark { color: var(--md-sys-color-on-tertiary-container); }
 .attr-cell.race.muted .attr-cell-value { color: var(--md-sys-color-on-surface-variant); opacity: 1; font-weight: var(--fw-label); }
 .attr-cell-label {
   display: flex; align-items: center; gap: 4px;
@@ -2345,9 +2346,8 @@ md-dialog.sheet-dialog-boost [slot="actions"] { flex-wrap: wrap; }
 }
 .attr-cell-value.pending, .attr-cell-value.over { color: var(--md-sys-color-error); }
 .attr-cell-value.assigned { color: var(--md-sys-color-primary); }
-/* 购点与升级增值是主控制，标签比种族格更实；启用时回到 on-secondary-container */
-.attr-cell-slot:first-child .attr-cell-label,
-.attr-cell-slot:nth-child(2) .attr-cell-label { color: var(--md-sys-color-on-surface); }
+/* 三格标签同一个权重：同一块工具条、同一个底色，不再分主次；启用时回到 on-secondary-container */
+.attr-cell-slot .attr-cell-label { color: var(--md-sys-color-on-surface); }
 .attr-cell.active .attr-cell-label { color: var(--md-sys-color-on-secondary-container); }
 .attr-cell.muted .attr-cell-value { color: var(--md-sys-color-on-surface-variant); font-weight: var(--fw-label); }
 .attr-cell-mark {

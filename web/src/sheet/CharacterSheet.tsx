@@ -175,6 +175,24 @@ const SLOT_CATS: { key: keyof PowerSlots; label: string; color: string }[] = [
   { key: "special", label: "种族/职业威能", color: POWER_CATEGORIES[4].color },
 ];
 
+// 双栏顶部区立绘列的排版基准（dp）：
+//   DIVIDER_MIN_GAP ——「经验」底边与「行动资源」分隔线之间至少留的空隙：左列两格往下贴右侧两行时，
+//                      只能吃这段空隙，见 CharacterSheet 里立绘列的对齐 effect。
+//   STACK_MIN_GAP ——「等级」与「经验」之间的最小空隙：两者各自去贴右侧那两行，但绝不许叠在一起。
+const DIVIDER_MIN_GAP = 16;
+const STACK_MIN_GAP = 6;
+
+/** 语言快选的常见语言（玩家仍可在输入框里自由输入别的） */
+const LANGUAGE_OPTIONS = ["通用语", "地底语", "龙语", "矮人语", "精灵语", "巨人语", "地精语", "原始语", "天界语", "深渊语"];
+
+/** 顶部信息区一格的标签文案：渲染态取纯文本标签，编辑态取 MD 填充字段的 label 属性。 */
+function infoCellLabel(cell: Element | null): string {
+  if (!cell) return "";
+  const rendered = cell.querySelector(".render-name");
+  if (rendered) return (rendered.textContent ?? "").trim();
+  return (cell.querySelector("md-filled-text-field")?.getAttribute("label") ?? "").trim();
+}
+
 function resizeSlots(arr: (string | undefined)[], n: number): (string | undefined)[] {
   const out = [...arr];
   const capped = Math.max(0, Math.min(20, n));
@@ -4756,6 +4774,47 @@ function VisionField(props: { value?: string; mode: "edit" | "render"; onChange:
   );
 }
 
+// 小号「值 + ▾」选择器：点开是一张 MD3 菜单。
+// 用在「空间只够一行、又不该塞下 56dp 填充下拉」的位置（语言快选、混职防御加值）。
+// 外观沿用填充字段那套：容器色 + 底部指示线，和语言输入框并排时是同一族控件。
+function MiniPick(props: {
+  id: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onPick: (v: string) => void;
+  title?: string;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        id={props.id}
+        className="mini-pick"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={props.ariaLabel ?? props.title}
+        title={props.title}
+        onClick={() => setOpen(true)}
+      >
+        <span className="mini-pick-value">{props.value}</span>
+        <span className="material-symbols-outlined mini-pick-mark" aria-hidden="true">arrow_drop_down</span>
+      </button>
+      <Menu anchor={props.id} positioning="popover" quick open={open} onClosed={() => setOpen(false)}>
+        {props.options.map((o) => (
+          <MenuItem key={o.value} onClick={() => { props.onPick(o.value); setOpen(false); }}>
+            <span slot="headline">{o.label}</span>
+            {o.value === props.value && (
+              <span slot="trailing-supporting-text" className="material-symbols-outlined attr-menu-check" aria-hidden="true">check</span>
+            )}
+          </MenuItem>
+        ))}
+      </Menu>
+    </>
+  );
+}
+
 function TextField(props: { label: string; value: string; onChange: (v: string) => void; wide?: boolean; type?: string; mode?: "edit" | "render"; big?: boolean }) {
   if (props.mode === "render") {
     const cls = "render-field" + (props.wide ? " render-wide" : "") + (props.big ? " render-big" : "");
@@ -4945,14 +5004,27 @@ export default function CharacterSheet({
   // 同步镜像：滚动联动要读「当前高亮」做同行去重，但不能把它放进 effect 依赖，
   // 否则每次高亮变化都会拆掉重装一次滚动监听。
   const equipSectionRef = useRef("");
-  // 分隔线对齐（只在双栏生效）：立绘列与信息区是两条独立的排版流，行高又随模式 / 宽度 / 内容变化，
-  // 固定 margin 对不准。这里实测「体重 / 视觉」那一行的底边，把它与资源区顶边的差写回 margin-top；
-  // 量到的目标已经在上方（立绘列比信息区上半段更高）时取 0，也就是能贴到的最近位置。
+  // 立绘列的对齐（只在双栏生效）：立绘列与信息区是两条独立的排版流，行高又随模式 / 宽度 / 内容变化，
+  // 固定 margin 对不准，只能实测后写回。左列两格各自对上右侧「性别」那一行的两行：
+  //   ①「等级」—— 这一格与「性别」字段同顶同底：标题「等级」贴字段框顶边、步进器贴字段框底边；
+  //   ②「经验」—— 底边落在「体型」那一行的底边上。体型跟性别排在同一行时这条不成立
+  //      （1001–1280 的四列排布就是这样），此时经验留在自然位置；
+  //   ③「行动资源」的分隔线 —— 钉在「体重 / 视觉」那一行的底边（原有行为）。
+  // 三者互相牵动（等级一动带着经验走，经验又决定分隔线的位置），每轮按 ①→②→③ 校一遍，跑三轮收敛。
+  // 位置都按「绝对量」算：先把当前 margin 减回去得到自然位置，再和目标比对 —— 上一轮量歪了下一轮能自己收回来，
+  // 不会把误差一层层叠进去。① ② 往下贴时都受「经验底边 → 分隔线」这段空隙限制（留够 DIVIDER_MIN_GAP），
+  // 宁可差几个像素，也不让下面的横线和「行动点 / 里程碑 / 灵能点」被挤成一团。
   useLayoutEffect(() => {
     const card = topbarRef.current;
     if (layout !== "double" || !card) {
-      const stale = card?.querySelector<HTMLElement>(".portrait-col > .resource-panel");
-      if (stale) stale.style.marginTop = "";
+      const stalePanel = card?.querySelector<HTMLElement>(".portrait-col > .resource-panel");
+      if (stalePanel) stalePanel.style.marginTop = "";
+      for (const el of card?.querySelectorAll<HTMLElement>('.portrait-col > [data-anchor]') ?? []) {
+        el.style.marginTop = "";
+        el.style.height = "";
+        const ctrl = el.querySelector<HTMLElement>(".stepper, .render-value");
+        if (ctrl) ctrl.style.transform = "";
+      }
       return;
     }
     let raf = 0;
@@ -4960,16 +5032,92 @@ export default function CharacterSheet({
       raf = 0;
       const row3 = card.querySelector<HTMLElement>(".info-row.row-3");
       const panel = card.querySelector<HTMLElement>(".portrait-col > .resource-panel");
+      const level = card.querySelector<HTMLElement>('.portrait-col > [data-anchor="level"]');
+      const xp = card.querySelector<HTMLElement>('.portrait-col > [data-anchor="xp"]');
       if (!row3 || !panel) return;
-      const cur = parseFloat(getComputedStyle(panel).marginTop) || 0;
-      const delta = row3.getBoundingClientRect().bottom - panel.getBoundingClientRect().top;
-      const next = Math.max(0, Math.round(cur + delta));
-      if (Math.abs(next - cur) > 0.5) panel.style.marginTop = next + "px";
+      // 右侧要对照的两格：性别（左列第一行）、体型（左列第二行）。按标签找，别死记 DOM 顺序。
+      const cells = [...row3.children] as HTMLElement[];
+      const pick = (name: string, fallback: number) =>
+        cells.find((c) => infoCellLabel(c) === name) ?? cells[fallback] ?? null;
+      const gender = pick("性别", 0);
+      const body = pick("体型", 2);
+      // 体型要另起一行才谈得上「左列第二格对行内第二行」；四列排布里它和性别同一行，不做对齐。
+      const bodyOnOwnRow =
+        !!body && !!gender && body.getBoundingClientRect().top > gender.getBoundingClientRect().top + 2;
+      // 内联 margin 就是「已经让出去的位移」，量到的位置减去它才是自然位置。
+      const mtOf = (el: HTMLElement | null) => (el ? parseFloat(el.style.marginTop) || 0 : 0);
+      for (let i = 0; i < 3; i++) {
+        // 分隔线的落点是「体重 / 视觉」行的底边：所有「别压到分隔线」的判断都对着它算，
+        // 「经验底边到分隔线至少留 DIVIDER_MIN_GAP」.
+        const row3Bottom = row3.getBoundingClientRect().bottom;
+        // ① 等级这一格与「性别」字段同顶同底：标题贴字段框的顶边、步进器贴它的底边。
+        //    顶边靠 margin 把整格推过去；底边靠把「步进器」单独下推 —— 用 transform 而不是把格子撑高，
+        //    撑高会多占这一列的纵向空间，窄屏下会把下面的分隔线和行动资源顶下去（还会和预算判定互相打架）。
+        if (level && gender) {
+          const cell = gender.getBoundingClientRect();
+          const l = mtOf(level);
+          const naturalTop = level.getBoundingClientRect().top - l;
+          let want = cell.top - naturalTop;
+          if (xp) {
+            // 预算按「经验的自然底边 + 位移」现算，不看上一轮写进去的旧值 —— 换宽度后能自己收回来。
+            // 夹在 0 以上：空隙本来就紧张时只做到「不再往下让」，不能反过来把整组往上顶。
+            const xpNaturalBottom = xp.getBoundingClientRect().bottom - l - mtOf(xp);
+            want = Math.min(want, Math.max(0, row3Bottom - DIVIDER_MIN_GAP - xpNaturalBottom));
+          }
+          const next = Math.round(want);
+          if (Math.abs(next - l) > 0.5) level.style.marginTop = next + "px";
+          // 步进器下推量 = 字段框底边 - 步进器「未推过」时的底边；只往下推，别把控件往上提。
+          // 已推开多少记在 dataset 上，测的时候先减回去 —— 否则量到的是推过的位置，会来回抖。
+          const ctrl = level.querySelector<HTMLElement>(".stepper, .render-value");
+          if (ctrl) {
+            const applied = parseFloat(ctrl.dataset.dy ?? "0") || 0;
+            const naturalBottom = ctrl.getBoundingClientRect().bottom - applied;
+            let dy = Math.round(Math.max(0, cell.bottom - naturalBottom));
+            if (xp) dy = Math.min(dy, Math.max(0, Math.round(xp.getBoundingClientRect().top - 4 - naturalBottom)));
+            dy = Math.min(dy, 20);
+            if (dy !== applied) {
+              ctrl.dataset.dy = String(dy);
+              ctrl.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
+            }
+          }
+        }
+        // ② 经验底边 ↔ 体型行底边
+        if (xp) {
+          if (bodyOnOwnRow && body) {
+            const l = mtOf(level);
+            const x = mtOf(xp);
+            const box = xp.getBoundingClientRect();
+            const naturalTop = box.top - l - x;
+            const levelBottom = level ? level.getBoundingClientRect().bottom : -1e6;
+            // 目标底边 = 体型行底边；上不压等级、下不压分隔线
+            const wantBottom = Math.min(
+              Math.max(body.getBoundingClientRect().bottom, levelBottom + STACK_MIN_GAP + box.height),
+              row3Bottom - DIVIDER_MIN_GAP
+            );
+            const next = Math.round(wantBottom - box.height - naturalTop - l);
+            if (Math.abs(next - x) > 0.5) xp.style.marginTop = next + "px";
+          } else if (xp.style.marginTop) {
+            // 切到「体型和性别同一行」的布局后，把上一套宽度下留下的补偿清掉
+            xp.style.marginTop = "";
+          }
+        }
+        // ③ 分隔线钉回「体重 / 视觉」行底边
+        const curP = parseFloat(getComputedStyle(panel).marginTop) || 0;
+        const delta = row3Bottom - panel.getBoundingClientRect().top;
+        const nextP = Math.max(0, Math.round(curP + delta));
+        if (Math.abs(nextP - curP) > 0.5) panel.style.marginTop = nextP + "px";
+      }
     };
     sync();
+    // 字体还没就位时会再排一次版（行高与折行都可能变），落定后补校一遍；
+    // 组件已经卸载就什么都不做，别对着一堆脱离文档的节点写 margin。
+    let disposed = false;
+    if (document.fonts && document.fonts.status !== "loaded") {
+      document.fonts.ready.then(() => { if (!disposed && !raf) raf = requestAnimationFrame(sync); });
+    }
     const ro = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(sync); });
     ro.observe(card);
-    return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
+    return () => { disposed = true; ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
   });
   const equipNavRef = useRef<HTMLElement>(null);
   // 点击导航后有一段平滑滚动，这期间滚动监听读到的都是中间位置；
@@ -5123,6 +5271,8 @@ export default function CharacterSheet({
   // 种族「+2 任选一项」与分配方式的 Material 菜单
   const [raceChoiceOpen, setRaceChoiceOpen] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  // 语言快选菜单：记「哪一格」的下拉开着，只挂一张菜单、按需锚到那一格
+  const [langMenuIndex, setLangMenuIndex] = useState<number | null>(null);
   // 等级框的直接输入草稿：null 表示没有在编辑，显示当前等级
   const [levelDraft, setLevelDraft] = useState<string | null>(null);
   // Esc 放弃本次输入：blur 会同步跑提交逻辑，闭包里的 levelDraft 还是旧值，用 ref 明确拦一下
@@ -6125,7 +6275,7 @@ export default function CharacterSheet({
         slots[cat] = arr;
         used.add(pw.id);
       }
-      const { skills, languages } = raceEntry ? parseRaceAutofill(raceEntry.sourceText) : { skills: {}, languages: [""] };
+      const { skills } = raceEntry ? parseRaceAutofill(raceEntry.sourceText) : { skills: {} as Record<string, number> };
       const sm = { ...p.skillMods };
       for (const s of SKILL_TABLE) {
         const cur = sm[s.name] ?? { race: 0, other: 0, armor: 0 };
@@ -6133,7 +6283,10 @@ export default function CharacterSheet({
         sm[s.name] = cur;
       }
       const keepManual = raceChanged ? [] : oldManual;
-      return { ...p, powerSlots: slots, skillMods: sm, languages, raceAutoGrantedPowerIds: [...newIds], raceGrantedPowerIds: Array.from(new Set([...keepManual, ...newIds])) };
+      // 注意：语言不在这里重填。这段逻辑会在数据回填（raceEntry 从无到有）、亚种增益变化等
+      // 非用户操作时重跑，顺手写语言会把玩家自己编辑的内容覆盖掉（表现就是「切档后语言没了」）。
+      // 语言槽只在玩家「真的换了种族」时由 onSelect 里按种族默认值重填。
+      return { ...p, powerSlots: slots, skillMods: sm, raceAutoGrantedPowerIds: [...newIds], raceGrantedPowerIds: Array.from(new Set([...keepManual, ...newIds])) };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [raceEntry, powerMap, resolveThemeRef, char.raceSwaps, char.subraceBenefits, subraceBenefitByBase, char.raceElementalSoul, char.raceChoices]);
@@ -6534,10 +6687,11 @@ export default function CharacterSheet({
     setAdvItem(i, { id: undefined, name: "", cost: 0, costCp: undefined, weightLb: undefined });
   }
 
+  // 语言槽：输入时原样存（不能边打边 trim，否则中间打空格会被删掉），失焦时再 trim
   function setLang(i: number, v: string) {
     setChar((p) => {
       const arr = [...p.languages];
-      arr[i] = v.trim();
+      arr[i] = v;
       return { ...p, languages: arr };
     });
   }
@@ -6702,10 +6856,11 @@ export default function CharacterSheet({
         <div className="topbar-flex">
           <div className="portrait-col">
             <PortraitFrame />
+            {/* data-anchor：立绘列的竖排锚点，供下面那条对齐 effect 实测用（见「等级 / 经验」对齐的实现） */}
             {mode === "render" ? (
-              <div className="render-field"><span className="render-name">等级</span><span className="render-value">{char.level}</span></div>
+              <div className="render-field" data-anchor="level"><span className="render-name">等级</span><span className="render-value">{char.level}</span></div>
             ) : (
-              <div className="field" data-guide="level">
+              <div className="field" data-guide="level" data-anchor="level">
                 <span className="field-label">等级</span>
                 <div className="stepper">
                   <button type="button" className="step" onClick={() => setLevel(char.level - 1)} disabled={char.level <= 1} title={char.level <= 1 ? "等级最低为 1" : "降低一级"}>−</button>
@@ -6741,7 +6896,9 @@ export default function CharacterSheet({
                 </div>
               </div>
             )}
-            <TextField label="经验" value={char.xp ?? ""} onChange={(v) => onXpChange(v)} type="number" mode={mode} />
+            <div className="portrait-xp" data-anchor="xp">
+              <TextField label="经验" value={char.xp ?? ""} onChange={(v) => onXpChange(v)} type="number" mode={mode} />
+            </div>
             {layout === "double" && resourcePanel}
           </div>
           {/* 信息区分组：组内紧凑、组间留白。双栏顶部区里每组统一按两列排（见 .lt-cell 覆盖），
@@ -6789,13 +6946,48 @@ export default function CharacterSheet({
               <span className="field-label">语言</span>
               {char.languages.map((v, i) => (
                 mode === "render" ? (v ? <span key={i} className="lang-chip">{v}</span> : null)
-                : <input key={i} className="lang-input" value={v} placeholder={"语言 " + (i + 1)} onChange={(e) => setLang(i, e.target.value)} />
+                : (
+                  // 输入框照旧可以自由输入；尾巴上的「▾」是常用语言快选（菜单只挂一张，锚到当前这格）
+                  <span key={i} className="lang-field">
+                    <input
+                      className="lang-input"
+                      value={v}
+                      placeholder={"语言 " + (i + 1)}
+                      onChange={(e) => setLang(i, e.target.value)}
+                      onBlur={(e) => setLang(i, e.target.value.trim())}
+                    />
+                    <button
+                      type="button"
+                      id={"lang-pick-" + i}
+                      className="lang-pick"
+                      title="从常用语言里选"
+                      aria-label={"从常用语言里选第 " + (i + 1) + " 格"}
+                      aria-haspopup="menu"
+                      aria-expanded={langMenuIndex === i}
+                      onClick={() => setLangMenuIndex(i)}
+                    >
+                      <span className="material-symbols-outlined" aria-hidden="true">arrow_drop_down</span>
+                    </button>
+                  </span>
+                )
               ))}
               {mode === "edit" && (
                 <span className="lang-steps">
                   <button type="button" className="sg-step" title="减少语言槽" onClick={() => setChar((p) => ({ ...p, languages: p.languages.slice(0, -1) }))}>−</button>
                   <button type="button" className="sg-step" title="增加语言槽" onClick={() => setChar((p) => ({ ...p, languages: [...p.languages, ""] }))}>+</button>
                 </span>
+              )}
+              {mode === "edit" && langMenuIndex !== null && (
+                <Menu anchor={"lang-pick-" + langMenuIndex} positioning="popover" quick open onClosed={() => setLangMenuIndex(null)}>
+                  {LANGUAGE_OPTIONS.map((name) => (
+                    <MenuItem key={name} onClick={() => { setLang(langMenuIndex, name); setLangMenuIndex(null); }}>
+                      <span slot="headline">{name}</span>
+                      {char.languages[langMenuIndex] === name && (
+                        <span slot="trailing-supporting-text" className="material-symbols-outlined attr-menu-check" aria-hidden="true">check</span>
+                      )}
+                    </MenuItem>
+                  ))}
+                </Menu>
               )}
             </div>
           </div>
@@ -6986,24 +7178,32 @@ export default function CharacterSheet({
               <DefenseCell label="反射" value={stats.ref} mods={refMods} mode={mode} onChange={(src, v) => setDefenseMod("ref", src, v)} other={refMods.other} onOtherClick={() => setDefDetailOpen(true)} />
               <DefenseCell label="意志" value={stats.will} mods={willMods} mode={mode} onChange={(src, v) => setDefenseMod("will", src, v)} other={willMods.other} onOtherClick={() => setDefDetailOpen(true)} />
             </div>
-            {/* 混职职业的防御加值可能写着「+1强韧或意志」：选哪一项由玩家决定，加值随之落到对应防御 */}
+            {/* 混职职业的防御加值可能写着「+1强韧或意志」：选哪一项由玩家决定，加值随之落到对应防御。
+                一行一个职业：左边职业名、右边一枚小号「值 + ▾」—— 比 56dp 的填充下拉省一半高度，
+                两个混职都带可选加值时也不会把整行顶上去。 */}
             {hybridDefensePicks.length > 0 && (
               <div className="hybrid-def-choice" title="混职职业的防御加值需要指定加到哪一项防御">
-                {hybridDefensePicks.map((o) => (
-                  <label key={o.classId} className="hybrid-def-row">
+                {hybridDefensePicks.map((o, i) => (
+                  <div key={o.classId} className="hybrid-def-row">
                     <span className="hybrid-def-label" title={o.className}>{o.className} +{o.value}</span>
                     {mode === "edit" ? (
-                      <select
-                        className="rb-select"
-                        value={o.chosen}
-                        onChange={(e) => setChar((p) => ({ ...p, hybridDefenseChoices: { ...(p.hybridDefenseChoices ?? {}), [o.classId]: e.target.value as ClassDefenseKey } }))}
-                      >
-                        {o.options.map((k) => <option key={k} value={k}>{CLASS_DEFENSE_ZH[k]}</option>)}
-                      </select>
+                      <MiniPick
+                        id={"hybrid-def-pick-" + i}
+                        value={CLASS_DEFENSE_ZH[o.chosen]}
+                        title={"「" + o.className + "」的防御加值加到哪一项"}
+                        ariaLabel={"选择「" + o.className + "」的防御加值加到哪一项"}
+                        options={o.options.map((k) => ({ value: k, label: CLASS_DEFENSE_ZH[k] }))}
+                        onPick={(v) =>
+                          setChar((p) => ({
+                            ...p,
+                            hybridDefenseChoices: { ...(p.hybridDefenseChoices ?? {}), [o.classId]: v as ClassDefenseKey },
+                          }))
+                        }
+                      />
                     ) : (
                       <span className="hybrid-def-value">{CLASS_DEFENSE_ZH[o.chosen]}</span>
                     )}
-                  </label>
+                  </div>
                 ))}
               </div>
             )}
@@ -8628,12 +8828,15 @@ return (
             // 若所选条目本身是亚种（如「金矮人」），自动转为父种族的种族身份并应用对应亚种状态（显示父种族面板）
             const subInfo = race ? parseSubraceInfo(race.sourceText) : undefined;
             const baseRace = subInfo ? races.find((x) => (x.name + " " + (x.nameEn ?? "")).trim() === subInfo.baseRaceName) : undefined;
+            // 换种族时按新种族的默认语言重填语言槽（这是用户主动换种族，覆盖是有意的）
+            const seeded = parseRaceAutofill((baseRace ?? race)?.sourceText ?? "").languages;
+            const languages = seeded.length ? seeded : [""];
             if (race && baseRace) {
               const applied: Record<string, boolean> = {};
               for (const b of subInfo!.benefits) applied[b.title] = true;
-              setChar({ ...char, raceId: baseRace.id, subraceId: race.id, subraceBenefits: applied, raceSwaps: {}, raceElementalSoul: undefined, vision: baseRace?.vision, size: baseRace?.size ?? char.size });
+              setChar({ ...char, languages, raceId: baseRace.id, subraceId: race.id, subraceBenefits: applied, raceSwaps: {}, raceElementalSoul: undefined, vision: baseRace?.vision, size: baseRace?.size ?? char.size });
             } else {
-              setChar({ ...char, raceId: id, subraceId: undefined, subraceBenefits: {}, raceSwaps: {}, raceElementalSoul: undefined, vision: race?.vision, size: race?.size ?? char.size });
+              setChar({ ...char, languages, raceId: id, subraceId: undefined, subraceBenefits: {}, raceSwaps: {}, raceElementalSoul: undefined, vision: race?.vision, size: race?.size ?? char.size });
             }
             setSubraceOpen(false);
           }}
