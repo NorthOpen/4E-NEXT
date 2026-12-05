@@ -860,24 +860,31 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 .lang-pick:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: -2px; }
 .lang-pick .material-symbols-outlined { font-size: 18px; line-height: 1; }
 .def-bonus-total { font-size: 11px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); margin-top: 2px; }
-/* 面板「其他」只读合计：数据来自详情右栏自定义列，点击展开详情弹窗 */
-.def-bonus-link { align-self: center; border: 1px dashed var(--md-sys-color-outline-variant); background: transparent; padding: 2px 10px; border-radius: var(--md-sys-shape-corner-extra-small); font-size: 11.5px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); font-family: inherit; cursor: pointer; margin-top: 4px; }
-.def-bonus-link:hover { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-surface-container); }
+/* 面板「其他」只读合计：数据来自详情右栏自定义列，点击展开详情弹窗。
+   入口按 MD3 text button 处理（无描边、主色文字、胶囊状态层），不再用虚线框。 */
+.def-bonus-link { align-self: center; border: none; background: transparent; padding: 0 10px; min-height: 32px; border-radius: var(--md-sys-shape-corner-full); font-size: 11.5px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); font-family: inherit; cursor: pointer; margin-top: 4px; }
+.def-bonus-link:hover { background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent); }
 
-/* 详情弹窗右栏「自定义」编辑器：条目名 + 数值 + 删除，列表合计即面板「其他」 */
-.ce-editor { border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-low); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
-.ce-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; }
-.ce-sum { font-size: 11px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); }
-.ce-list { display: flex; flex-direction: column; gap: 4px; }
-.ce-empty { font-size: 12px; color: var(--md-sys-color-on-surface-variant); padding: 2px 0; }
-.ce-row { display: grid; grid-template-columns: minmax(0, 1fr) 58px 22px; gap: 6px; align-items: center; }
-.ce-row input { box-sizing: border-box; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-extra-small); background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface); font-size: 12.5px; font-family: inherit; padding: 3px 6px; }
+/* 详情弹窗「自定义」列：MD3 卡片内的紧凑条目编辑器。
+   输入框按 MD3 filled field 的形态做（4dp 顶圆角 + 1dp 底线 + 聚焦 2dp 主色线），
+   添加动作改用 MD3 assist chip（与备注面板的「添加备注」同一族组件），
+   删除改用 MD3 icon button；原来的虚线胶囊只是自绘边框，不属于 MD3 组件。 */
+.ce-editor { border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container-low); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.ce-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 600; }
+.ce-sum { font-size: 11.5px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); font-variant-numeric: tabular-nums; }
+.ce-list { display: flex; flex-direction: column; gap: 6px; }
+.ce-empty { font-size: 12.5px; color: var(--md-sys-color-on-surface-variant); padding: 2px 0; }
+.ce-row { display: grid; grid-template-columns: minmax(0, 1fr) 52px 32px; gap: 8px; align-items: center; }
+.ce-row input { box-sizing: border-box; height: 40px; padding: 0 7px; border: none; border-radius: var(--md-sys-shape-corner-extra-small) var(--md-sys-shape-corner-extra-small) 0 0; background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); font-size: 13px; font-family: inherit; box-shadow: inset 0 -1px 0 0 var(--md-sys-color-on-surface-variant); transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard), box-shadow var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard); }
+.ce-row input:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, var(--md-sys-color-surface-container-highest)); }
+.ce-row input:focus { outline: none; box-shadow: inset 0 -2px 0 0 var(--md-sys-color-primary); background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, var(--md-sys-color-surface-container-highest)); }
 .ce-row .ce-label { min-width: 0; }
-.ce-row .ce-value { text-align: center; -moz-appearance: textfield; }
+.ce-row .ce-value { text-align: center; -moz-appearance: textfield; font-variant-numeric: tabular-nums; }
 .ce-row .ce-value::-webkit-outer-spin-button, .ce-row .ce-value::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.ce-del { border: none; background: transparent; color: var(--md-sys-color-error); font-size: 15px; line-height: 1; cursor: pointer; padding: 2px; }
-.ce-add { align-self: flex-start; margin-top: auto; border: 1px dashed var(--md-sys-color-outline-variant); background: transparent; padding: 2px 10px; border-radius: var(--md-sys-shape-corner-full); font-size: 11.5px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); font-family: inherit; cursor: pointer; }
-.ce-add:hover { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-surface-container); }
+.ce-del { --md-icon-button-icon-size: 18px; --md-icon-button-state-layer-width: 32px; --md-icon-button-state-layer-height: 32px; --md-icon-button-icon-color: var(--md-sys-color-on-surface-variant); width: 32px; height: 32px; flex: none; }
+.ce-add-row { display: flex; align-items: center; margin-top: 2px; }
+.ce-add { --md-assist-chip-container-height: 36px; --md-assist-chip-label-text-size: 12.5px; --md-assist-chip-with-icon-leading-space: 10px; --md-assist-chip-with-icon-trailing-space: 14px; }
+.ce-add .material-symbols-outlined { font-size: 18px; }
 
 /* 抵御面板「查看详情」按钮（置于 mb-head 标题行右上角，与「简介」按钮风格一致） */
 .def-detail-btn { margin-left: auto; border: none; padding: 2px 10px; border-radius: var(--md-sys-shape-corner-full); font-size: 11.5px; font-weight: var(--fw-label); color: var(--md-sys-color-primary); background: var(--md-sys-color-surface-container-high); font-family: inherit; cursor: pointer; }
@@ -894,13 +901,51 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 .def-detail-dialog.def-detail-attr .def-detail-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 /* 双栏结构：左栏算法/数据网格，右栏「自定义」编辑器（合计即面板「其他」） */
 .def-detail-split { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(250px, 1fr); gap: 14px; align-items: stretch; }
-.def-detail-custom { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; overflow: auto; padding: 4px; }
-.def-detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; max-height: 70vh; overflow: auto; padding: 4px; }
+.def-detail-custom { display: flex; flex-direction: column; gap: 10px; max-height: 70vh; max-height: 70dvh; overflow: auto; padding: 4px; }
+.def-detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; max-height: 70vh; max-height: 70dvh; overflow: auto; padding: 4px; }
 /* 左右两栏等高：左栏网格行均分高度、右栏编辑器等高填充，使两侧对应的格子一样高 */
 .def-detail-split .def-detail-grid { grid-auto-rows: 1fr; }
 .def-detail-split .def-detail-custom .ce-editor { flex: 1 1 auto; }
+/* 详情弹窗的滚动主体：标题行固定，列区（防御 / 攻击 / 伤害 / 移动力 / 先攻 / 感知 /
+   技能「其他」/ 技能详情）自己滚动。
+   为什么必须在这里滚：.picker-dialog 是「max-height + overflow:hidden」的 flex 列，
+   .def-detail-cols 原先只是普通 flex 行，没有高度约束。自定义条目一多，列区就按内容长高，
+   弹窗被 max-height 截断、超出部分又被 overflow:hidden 裁掉 —— 中间没有任何可滚动的盒子，
+   手指往下拖也拖不动（裁掉的那几栏永远够不到）。
+   这里把列区变成弹窗里唯一可伸缩的子项：内容少时按内容高，内容多时吃掉标题行剩下的高度
+   并出现纵向滚动。min-height:0 是 flex 子项能收缩到内容高度以下的前提，缺了它就会被内容撑开。
+   overscroll-behavior 防止滚到底后继续带动背后的页面；-webkit-overflow-scrolling 保留 iOS 惯性。 */
+.picker-dialog > .picker-head { flex: none; }
+.picker-dialog.def-detail-dialog > .def-detail-cols,
+.picker-dialog.def-detail-dialog > .def-detail-tab-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+/* 攻击 / 伤害详情：MD3 内部切页。
+   最多 6 对攻击若并排铺开，窄屏每列只剩 170px 左右，条目编辑器根本放不下；
+   改为上方 primary tabs 选「第几对」，下方只渲染这一对的构成与自定义列表。
+   页签放不下时横向滚动（与车卡页手机端的分组标签同一套交互），不压缩到读不出字。 */
+.picker-dialog.def-detail-dialog.detail-tabs-dialog { width: min(94vw, 720px); }
+.detail-tabs {
+  flex: none;
+  min-width: 0;
+}
+.detail-tabs md-tabs { width: 100%; }
+.detail-tabs md-primary-tab {
+  /* 内页标签落在弹窗的 surface-container 上，不应再铺一层 surface 白底；
+     默认 ::slotted(*) 的 flex:1 保留，3 个页签等分整行，6 个放不下时由 md-tabs 自身横向滚动。 */
+  --md-primary-tab-container-color: transparent;
+  --md-primary-tab-container-height: 40px;
+  --md-primary-tab-label-text-size: 12.5px;
+}
+/* 切页内容：宽屏左右两栏（构成 | 自定义编辑器），窄屏上下堆叠。
+   外层 .def-detail-tab-body 负责滚动，所以这里不再给内部网格设 max-height/overflow。 */
+.detail-pane { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 12px; align-items: start; width: 100%; }
 /* 防御详情四栏排布：每项防御一栏（上方数据块、下方自定义编辑器），栏高随内容自适应；
-   高度限制交由弹窗整体承担，避免添加条目时栏内瞬时出现滚动条 */
+   栏内不单独出滚动条，纵向滚动统一交给上面的 .def-detail-cols（避免手指落在嵌套滚动区里） */
 /* 详情多栏：flex 换行 + 居中——一行扇项时整组水平居中，而非靠左留白 */
 .def-detail-cols { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 12px; width: fit-content; align-self: center; }
 /* 每列宽度贴合其内部内容（外框随内框自动调节），不满一行时整组居中 */
@@ -917,7 +962,7 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 .def-detail-cols-dialog .def-detail-cols.def-detail-cols-skill > .def-detail-col { flex: 0 1 calc((100% - 48px) / 5); width: auto; min-width: 0; }
 .picker-dialog.def-detail-dialog.def-detail-skill-dialog { width: min(94vw, 880px); max-width: min(94vw, 880px); }
 .def-detail-col { display: flex; flex-direction: column; gap: 10px; }
-.def-detail-block { border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-low); padding: 10px 12px; }
+.def-detail-block { border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container-low); padding: 10px 12px; }
 .def-detail-title { font-size: 14px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
 .def-detail-total { font-size: 20px; font-weight: 700; color: var(--md-sys-color-primary); }
 .def-detail-rows { display: flex; flex-direction: column; gap: 3px; }
@@ -1071,7 +1116,9 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 
 /* 选择弹窗（通用表格） */
 .picker-overlay { position: fixed; inset: 0; z-index: 300; background: rgba(0, 0, 0, 0.32); display: flex; align-items: center; justify-content: center; }
-.picker-dialog { width: min(92vw, 900px); max-height: 84vh; background: var(--md-sys-color-surface-container); border-radius: var(--md-sys-shape-corner-extra-large); display: flex; flex-direction: column; padding: 16px; gap: 12px; overflow: hidden; }
+/* 高度上限用 dvh：手机浏览器地址栏收起/展开时 vh 不变，84vh 在地址栏展开时会高出可视区，
+   弹窗底部（以及本该出现的滚动区）被顶到屏幕外。dvh 跟随可视视口；不支持的浏览器仍用上一行 vh。 */
+.picker-dialog { width: min(92vw, 900px); max-height: 84vh; max-height: 84dvh; background: var(--md-sys-color-surface-container); border-radius: var(--md-sys-shape-corner-extra-large); display: flex; flex-direction: column; padding: 16px; gap: 12px; overflow: hidden; }
 
 /* 替换型专长弹窗：展示新威能卡片 + 可点选的威能格子 */
 .repl-new-power { flex: none; }
@@ -2852,7 +2899,10 @@ html[data-font="serif"] {
 
   /* 弹窗内边距收窄，避免内容被挤 */
   md-dialog.sheet-dialog .sheet-dialog-head { padding: 12px 16px 10px; }
-  .picker-dialog { width: min(94vw, 900px); padding: 12px; }
+  /* box-sizing 必须收进宽度里：.picker-dialog 是 content-box，94vw + 左右各 12px 内边距
+     在 390px 视口下算出 390.6px —— 弹窗左右贴边、圆角被裁，视觉上像一整块铺满屏幕的板子。
+     改成 border-box 后宽度就是 94vw，两侧各留出约 12px 的呼吸，内容宽度也随之可预期。 */
+  .picker-dialog { width: min(94vw, 900px); padding: 12px; box-sizing: border-box; }
 
   /* 抽卡：等级/属性提升网格保持紧凑两列 */
   .draw-boost { grid-template-columns: repeat(3, minmax(0, 1fr)); }

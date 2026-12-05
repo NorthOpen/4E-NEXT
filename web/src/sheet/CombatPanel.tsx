@@ -1,9 +1,9 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { createPortal } from "react-dom";
 import type { AbilityKey, AttackRowData, Character, DamageRowData } from "./character";
-import { ABILITY_LABELS, ABILITY_KEYS, customSum, emptyCombatMods, emptyCustomBonuses, type CustomBonuses, type CustomEntry } from "./character";
+import { ABILITY_LABELS, ABILITY_KEYS, customSum, emptyCombatMods, emptyCustomBonuses, type CustomEntry } from "./character";
 import type { CombatSource } from "./combat-source";
-import { Menu, MenuItem, Divider } from "../components/md";
+import { Menu, MenuItem, Divider, Tabs, PrimaryTab } from "../components/md";
 import { CustomBonusEditor } from "../components/CustomBonusEditor";
 
 const ABILITY_OPTIONS = ABILITY_KEYS.map((k) => ({ key: k, zh: ABILITY_LABELS[k].zh }));
@@ -36,8 +36,9 @@ const ATTACK_HEAD = ["名称", "总加值", "½等级", "属性调整值", "职�
 // 伤害面板列头（与 CombatMods.damages 一一对应；原「其他1/其他2」合并为详情右栏自定义列表，合计显示为「其他」）
 const DAMAGE_HEAD = ["名称", "总加值", "伤害骰", "属性调整值", "专长加值", "增强加值", "其他"] as const;
 
-// 攻击详情弹窗：双栏结构——左栏逐行展示每对攻击的加值构成（½等级 + 属性调整 + 职业/熟练/专长/增强 + 自定义条目），
-// 右栏是「自定义」编辑器（条目合计即面板「其他」），风格仿照「抵御」详情弹窗
+// 攻击详情弹窗：MD3 内部切页——上方 tab 选择第几对攻击，下方只展示这一对的构成与自定义编辑器。
+// 不把最多 6 对攻击并排塞进一个弹窗（窄屏每列只剩 170px 左右，条目名与输入框放不下），
+// 也让「自定义条目属于哪一行」在界面上只有一个对应关系。
 function AttackDetailDialog(props: {
   attacks: AttackRowData[];
   mods: Record<AbilityKey, number>;
@@ -49,6 +50,10 @@ function AttackDetailDialog(props: {
   onClose: () => void;
 }) {
   const { attacks, mods, halfLevel, enhanceOf, profOf, custom, onChangeCustom, onClose } = props;
+  const [active, setActive] = useState(0);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  // 行数只会在弹窗关闭后变（面板的 +/− 被遮罩挡住）；仍夹一次，避免异常状态下越界
+  const cur = Math.min(active, Math.max(0, attacks.length - 1));
   type Row = { label: string; value: string; auto?: boolean };
   const blocks: { label: string; value: number; rows: Row[] }[] = attacks.map((r, i) => {
     const ability = r.ability;
@@ -70,39 +75,49 @@ function AttackDetailDialog(props: {
     const total = halfLevel + mods[ability] + r.classBonus + prof + r.feat + enhance + otherSum;
     return { label: attacks[i]?.label || "攻击 " + (i + 1), value: total, rows };
   });
+  const b = blocks[cur];
+  const onTabChange = (e: Event) => {
+    const el = e.target as HTMLElement & { activeTabIndex?: number };
+    if (typeof el.activeTabIndex === "number") {
+      setActive(el.activeTabIndex);
+      // 上一页可能被滚到条目中段；换页从这一对的标题读起
+      requestAnimationFrame(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; });
+    }
+  };
+  if (!b) return null;
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className="picker-dialog def-detail-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="picker-dialog def-detail-dialog detail-tabs-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">攻击详情</span>
           <div className="picker-head-btns">
             <button type="button" className="crop-btn" onClick={onClose}>关闭</button>
           </div>
         </div>
-        <div className="def-detail-cols">
-          {attacks.map((_, i) => {
-            const b = blocks[i];
-            return (
-              <div key={i} className="def-detail-col">
-                <div className="def-detail-block">
-                  <div className="def-detail-title">{b.label} <span className="def-detail-total">{fmtMod(b.value)}</span></div>
-                  <div className="def-detail-rows">
-                    {b.rows.map((row, j) => (
-                      <div key={j} className={"def-detail-row" + (row.auto ? " auto" : "")}>
-                        <span className="ddr-label">{row.label}</span>
-                        <span className="ddr-value">{row.value}</span>
-                      </div>
-                    ))}
+        <div className="detail-tabs">
+          <Tabs aria-label="选择要查看的攻击" onChange={onTabChange}>
+            {attacks.map((_, i) => <PrimaryTab key={i}>{"攻击 " + (i + 1)}</PrimaryTab>)}
+          </Tabs>
+        </div>
+        <div className="def-detail-tab-body" ref={bodyRef} role="tabpanel" aria-label={b.label}>
+          <div className="detail-pane">
+            <div className="def-detail-block">
+              <div className="def-detail-title">{b.label} <span className="def-detail-total">{fmtMod(b.value)}</span></div>
+              <div className="def-detail-rows">
+                {b.rows.map((row, j) => (
+                  <div key={j} className={"def-detail-row" + (row.auto ? " auto" : "")}>
+                    <span className="ddr-label">{row.label}</span>
+                    <span className="ddr-value">{row.value}</span>
                   </div>
-                </div>
-                <CustomBonusEditor
-                  title="其他"
-                  entries={custom[i] ?? []}
-                  onChange={(entries) => onChangeCustom(i, entries)}
-                />
+                ))}
               </div>
-            );
-          })}
+            </div>
+            <CustomBonusEditor
+              title="其他"
+              entries={custom[cur] ?? []}
+              onChange={(entries) => onChangeCustom(cur, entries)}
+            />
+          </div>
         </div>
       </div>
     </div>,
@@ -110,8 +125,7 @@ function AttackDetailDialog(props: {
   );
 }
 
-// 伤害详情弹窗：双栏结构——左栏逐行展示每对伤害的加值构成（伤害骰 + 属性调整 + 专长/增强 + 自定义条目），
-// 右栏是「自定义」编辑器（条目合计即面板「其他」），风格仿照「抵御」详情弹窗
+// 伤害详情弹窗：与攻击详情同一套 MD3 内部切页——上方 tab 选择第几对伤害，下方只展示这一对。
 function DamageDetailDialog(props: {
   damages: DamageRowData[];
   labels: (string | undefined)[];
@@ -123,6 +137,9 @@ function DamageDetailDialog(props: {
   onClose: () => void;
 }) {
   const { damages, labels, mods, diceOf, enhanceOf, custom, onChangeCustom, onClose } = props;
+  const [active, setActive] = useState(0);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const cur = Math.min(active, Math.max(0, damages.length - 1));
   type Row = { label: string; value: string; auto?: boolean };
   const blocks: { label: string; value: number; rows: Row[] }[] = damages.map((r, i) => {
     const ability = r.ability;
@@ -137,41 +154,50 @@ function DamageDetailDialog(props: {
     if (enhance !== 0) rows.push({ label: "增强加值", value: fmtMod(enhance), auto: true });
     for (const e of entries) if (e.value !== 0) rows.push({ label: e.label || "其他", value: fmtMod(e.value) });
     const total = mods[ability] + r.feat + enhance + otherSum;
-    return { label: labels[i] || "攻击 " + (i + 1), value: total, rows };
+    return { label: labels[i] || "伤害 " + (i + 1), value: total, rows };
   });
+  const b = blocks[cur];
+  const onTabChange = (e: Event) => {
+    const el = e.target as HTMLElement & { activeTabIndex?: number };
+    if (typeof el.activeTabIndex === "number") {
+      setActive(el.activeTabIndex);
+      requestAnimationFrame(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0; });
+    }
+  };
+  if (!b) return null;
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className="picker-dialog def-detail-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="picker-dialog def-detail-dialog detail-tabs-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">伤害详情</span>
           <div className="picker-head-btns">
             <button type="button" className="crop-btn" onClick={onClose}>关闭</button>
           </div>
         </div>
-        <div className="def-detail-cols">
-          {damages.map((_, i) => {
-            const b = blocks[i];
-            return (
-              <div key={i} className="def-detail-col">
-                <div className="def-detail-block">
-                  <div className="def-detail-title">{b.label} <span className="def-detail-total">{fmtMod(b.value)}</span></div>
-                  <div className="def-detail-rows">
-                    {b.rows.map((row, j) => (
-                      <div key={j} className={"def-detail-row" + (row.auto ? " auto" : "")}>
-                        <span className="ddr-label">{row.label}</span>
-                        <span className="ddr-value">{row.value}</span>
-                      </div>
-                    ))}
+        <div className="detail-tabs">
+          <Tabs aria-label="选择要查看的伤害" onChange={onTabChange}>
+            {damages.map((_, i) => <PrimaryTab key={i}>{"伤害 " + (i + 1)}</PrimaryTab>)}
+          </Tabs>
+        </div>
+        <div className="def-detail-tab-body" ref={bodyRef} role="tabpanel" aria-label={b.label}>
+          <div className="detail-pane">
+            <div className="def-detail-block">
+              <div className="def-detail-title">{b.label} <span className="def-detail-total">{fmtMod(b.value)}</span></div>
+              <div className="def-detail-rows">
+                {b.rows.map((row, j) => (
+                  <div key={j} className={"def-detail-row" + (row.auto ? " auto" : "")}>
+                    <span className="ddr-label">{row.label}</span>
+                    <span className="ddr-value">{row.value}</span>
                   </div>
-                </div>
-                <CustomBonusEditor
-                  title="其他"
-                  entries={custom[i] ?? []}
-                  onChange={(entries) => onChangeCustom(i, entries)}
-                />
+                ))}
               </div>
-            );
-          })}
+            </div>
+            <CustomBonusEditor
+              title="其他"
+              entries={custom[cur] ?? []}
+              onChange={(entries) => onChangeCustom(cur, entries)}
+            />
+          </div>
         </div>
       </div>
     </div>,
@@ -258,26 +284,38 @@ export default function CombatPanels(props: {
       return { ...p, combatMods: { ...c, damages: rows } };
     });
   }
-  // 详情弹窗「自定义」列写入：attack/damage 都是「行 → 条目列表」
-  function setCustom(fn: (c: CustomBonuses) => CustomBonuses) {
-    setChar((p) => ({ ...p, customBonuses: fn(p.customBonuses ?? emptyCustomBonuses()) }));
+  // 详情弹窗「自定义」列写入：attack/damage 都是「行 → 条目列表」。
+  // 列表长度必须与战斗行数同步：旧存档可能只有 1 行条目，或此前的「+」新增行时没有补列表。
+  // 直接 map 会静默丢掉第 2 行及之后的写入（表现就是「只有第一对能加条目」）。
+  // 这里按当前行数补齐到至少 i+1，再写目标行，保证任意一行都能编辑。
+  function setRowCustom(kind: "attack" | "damage", i: number, entries: CustomEntry[]) {
+    setChar((p) => {
+      const cb = p.customBonuses ?? emptyCustomBonuses();
+      const list = (kind === "attack" ? cb.attack : cb.damage) ?? [];
+      const rowCount = kind === "attack" ? p.combatMods.attacks.length : p.combatMods.damages.length;
+      const next = Array.from({ length: Math.max(rowCount, i + 1) }, (_, idx) => (idx === i ? entries : list[idx] ?? []));
+      return { ...p, customBonuses: kind === "attack" ? { ...cb, attack: next } : { ...cb, damage: next } };
+    });
   }
-  const setAttackCustom = (i: number, entries: CustomEntry[]) =>
-    setCustom((c) => ({ ...c, attack: c.attack.map((row, idx) => (idx === i ? entries : row)) }));
-  const setDamageCustom = (i: number, entries: CustomEntry[]) =>
-    setCustom((c) => ({ ...c, damage: c.damage.map((row, idx) => (idx === i ? entries : row)) }));
-  // 攻击与伤害成对增减：一次操作同时改两张表，保证「第 N 行攻击」永远对应「第 N 行伤害」
+  const setAttackCustom = (i: number, entries: CustomEntry[]) => setRowCustom("attack", i, entries);
+  const setDamageCustom = (i: number, entries: CustomEntry[]) => setRowCustom("damage", i, entries);
+  // 攻击与伤害成对增减：一次操作同时改两张表，保证「第 N 行攻击」永远对应「第 N 行伤害」；
+  // 自定义条目列表也同步补/裁，否则第 2 行之后的编辑会写到一个不存在的下标上。
   function addPair() {
     setChar((p) => {
       const c = p.combatMods;
       if (c.attacks.length >= MAX_ROWS) return p;
       const blank = emptyCombatMods();
+      const cb = p.customBonuses ?? emptyCustomBonuses();
+      const pairs = c.attacks.length;
+      const pad = (arr?: CustomEntry[][]) => Array.from({ length: pairs + 1 }, (_, i) => arr?.[i] ?? []);
       return {
         ...p,
         combatMods: {
           attacks: [...c.attacks, { ...blank.attacks[0] }],
           damages: [...c.damages, { ...blank.damages[0] }],
         },
+        customBonuses: { ...cb, attack: pad(cb.attack), damage: pad(cb.damage) },
       };
     });
   }
@@ -285,7 +323,13 @@ export default function CombatPanels(props: {
     setChar((p) => {
       const c = p.combatMods;
       if (c.attacks.length <= 1) return p;
-      return { ...p, combatMods: { attacks: c.attacks.slice(0, -1), damages: c.damages.slice(0, -1) } };
+      const len = c.attacks.length - 1;
+      const cb = p.customBonuses ?? emptyCustomBonuses();
+      return {
+        ...p,
+        combatMods: { attacks: c.attacks.slice(0, -1), damages: c.damages.slice(0, -1) },
+        customBonuses: { ...cb, attack: (cb.attack ?? []).slice(0, len), damage: (cb.damage ?? []).slice(0, len) },
+      };
     });
   }
   // 名称按对存储（写在攻击行上），两张表任意一边编辑都改同一份

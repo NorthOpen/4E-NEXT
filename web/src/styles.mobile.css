@@ -382,6 +382,10 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
   .def-detail-cols.def-detail-cols-1 > .def-detail-col { min-width: 0; }
   .hb-levelsection-ref { min-width: 0; }
 
+  /* 攻击 / 伤害详情的内页：构成块与自定义编辑器在窄屏改为上下堆叠，
+     编辑器吃满整行，条目名不再和数值/删除钮抢宽度。 */
+  .detail-pane { grid-template-columns: minmax(0, 1fr); }
+
   /* 私设编辑器：专长预设三列在手机上每列仅约 96px，专长名会被压断，收成两列 */
   .hb-feat-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
@@ -427,8 +431,8 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
   .sg-step { width: 30px; height: 30px; font-size: 16px; }
   .resource-item .step, .resource-item .step.reset { width: 32px; height: 32px; }
   .ritual-remove { width: 32px; height: 32px; }
-  /* 语言槽的删除钮：原本只有 ~19px，紧挨着输入框，误触代价是删掉一整行 */
-  .ce-del { width: 28px; height: 28px; }
+  /* 「添加条目」是每张自定义卡片底部的主操作，触屏上按 MD3 chip 的 40dp 体量放开 */
+  .ce-add { --md-assist-chip-container-height: 40px; }
 
   /* 速览（跑团 HUD）：死亡豁免圆点原本 13×13、间隔 4px，9 个圆点根本分不开 */
   .gl-pips { gap: 7px; }
@@ -576,7 +580,7 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
      放大后 fixed 的底栏与吸顶标签页全部错位。这些是主要的文字输入位置。 */
   .lang-input, .money-input, .hp-now-input, .hex-input, .rb-select,
   .adv-cost-input, .card-rename-input, .field input, .sf-range input,
-  .def-bonus-item input, .gl-plain-num, .gl-input {
+  .def-bonus-item input, .ce-row input, .gl-plain-num, .gl-input {
     font-size: 16px;
   }
   /* md-* 组件内部的输入字号由组件令牌决定，改 font-size 没用，要覆盖令牌 */
@@ -861,4 +865,27 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
 @media (max-width: 360px) {
   .gl-amount-field { flex: 1 1 96px; width: auto; min-width: 0; }
   .gl-hp-pad, .gl-hp-quick { gap: 6px; }
+}
+
+/* ===== 窄屏（≤410px）：多栏详情弹窗里的自定义条目改为两行 =====
+   防御（.def-detail-cols-dialog）与感知（.def-detail-cols-2）在手机上仍是两栏，
+   每栏只有约 132–176px。MD3 filled field 的 16px 字号 + 左右内边距要吃掉 40px 出头，
+   「条目名 + 52px 数值 + 删除」硬塞进一行，条目名输入框会只剩 20–35px。
+   这里只对「确实处于两栏」的编辑器把条目名单独放一行，数值与删除钮落到第二行右侧；
+   攻击/伤害切页、移动力、先攻、技能「其他」的编辑器是整行宽，仍保持单行排布。 */
+@media (max-width: 410px) {
+  .def-detail-cols-dialog .ce-row,
+  .def-detail-cols-2 .ce-row {
+    grid-template-columns: minmax(0, 1fr) 52px 32px;
+    grid-template-areas:
+      "label label label"
+      ". value del";
+    row-gap: 4px;
+  }
+  .def-detail-cols-dialog .ce-row .ce-label,
+  .def-detail-cols-2 .ce-row .ce-label { grid-area: label; }
+  .def-detail-cols-dialog .ce-row .ce-value,
+  .def-detail-cols-2 .ce-row .ce-value { grid-area: value; }
+  .def-detail-cols-dialog .ce-row .ce-del,
+  .def-detail-cols-2 .ce-row .ce-del { grid-area: del; justify-self: center; }
 }
