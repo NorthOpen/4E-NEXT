@@ -1,7 +1,7 @@
 import type { Manifest, SearchEntry, Entry } from "./types";
 import { loadUserEntries } from "../lib/userdata";
 import { toSearchEntry } from "../lib/bundle";
-import { activeDataVersion, dataUrl, peekManifest } from "../boot/manifest";
+import { activeDataVersion, dataUrl, loadDataManifest, peekManifest } from "../boot/manifest";
 import { readCachedJson, writeCachedJson } from "../boot/cacheStore";
 import { isOfflineOnly } from "../boot/bootRun";
 import { fetchJsonBytes } from "../boot/transport";
@@ -46,6 +46,10 @@ function cacheFresh(entryVersion: string | undefined, active: string | null): bo
 async function fetchJson<T>(path: string): Promise<T> {
   const hit = cache.get(path);
   if (hit) return hit as T;
+
+  // 人物页可能比启动编排更早开始取数；此时清单还没读完，dataUrl 拿不到版本号，
+  // 会退回无版本 URL 而撞上浏览器里的旧分片。这里先等清单（内部有单例，不会重复请求）。
+  if (activeDataVersion() === null) await loadDataManifest();
 
   const url = dataUrl(path);
   const meta = metaFor(path);

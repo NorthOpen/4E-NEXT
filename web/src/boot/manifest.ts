@@ -17,9 +17,13 @@ export function manifestUrl(): string {
   return import.meta.env.BASE_URL + "data/manifest.json";
 }
 
-/** 清单里的分类文件相对路径 → 可请求的完整地址。 */
+/** 清单里的分类文件相对路径 → 可请求的完整地址。
+ *  带上数据版本查询串：数据管线重跑后 URL 变化，浏览器 HTTP 缓存与 Cache Storage 都不会
+ *  再把上一版的分片当成同一个资源交回来（换数据后老用户仍看到旧职业数据的主要成因）。 */
 export function dataUrl(relPath: string): string {
-  return import.meta.env.BASE_URL + "data/" + relPath;
+  const version = activeDataVersion();
+  const base = import.meta.env.BASE_URL + "data/" + relPath;
+  return version ? base + "?v=" + encodeURIComponent(version) : base;
 }
 
 /**
