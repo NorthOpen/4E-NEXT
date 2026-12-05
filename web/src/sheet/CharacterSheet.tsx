@@ -3180,6 +3180,13 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
 
   // 计算某职业特性在当前 choices 状态下授予的威能/赠送专长/赠送仪式（供自动加入 + 手动按钮）
   const grantedOf = (s: FeatureSection): { powers: Entry[]; feats: Entry[]; rituals: Entry[] } => {
+    // 混职特性的正文常常只写「这职业特性跟X的职业特性一样」，真正的规则、选项与赠送威能
+    // 都在原版职业特性里（如混职剑法师「剑法庇护（混职）」、混职机关术士「治疗注射（混职）」）。
+    // 这里用原版小节参与规则计算，但选择键仍沿用混职小节标题，保证面板里的选项与读取路径一致。
+    // 混职正文自身已带 [[威能]]/{{模板}} 时说明它有自己的机械内容，不拿原版覆盖。
+    const inheritOriginal = featureOnly && !/\[\[|\{\{/.test(s.body ?? "");
+    const rule = inheritOriginal ? (originalFeatureInfo(s.body ?? "", s.title, classes)?.section ?? s) : s;
+    const body = rule.body ?? "";
     const powers: Entry[] = [];
     const feats: Entry[] = [];
     const rituals: Entry[] = [];
@@ -3238,22 +3245,22 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
     if (altSet.has(s.title)) {
       const outerSel = typeof choices[key] === "string" ? choices[key] : "";
       if (outerSel === cleanDisplayName(s.title)) {
-        for (const e of optionGrantedPowers(s.body ?? "", undefined, lookup)) add(e);
-        addGrantedText(s.body);
+        for (const e of optionGrantedPowers(body, undefined, lookup)) add(e);
+        addGrantedText(body);
       }
       return { powers, feats, rituals };
     }
     // 开关型特性：开启后正文内的威能
     if (toggleSet.has(s.title)) {
       if (choices[key] === "on") {
-        for (const e of optionGrantedPowers(s.body ?? "", undefined, lookup)) add(e);
-        addGrantedText(s.body);
+        for (const e of optionGrantedPowers(body, undefined, lookup)) add(e);
+        addGrantedText(body);
       }
       return { powers, feats, rituals };
     }
     // 多替换组：每组当前生效项 = 已选 ?? 默认被替代项
     if (multiSet.has(s.title)) {
-      const p = parseReplacementPairs(s.body ?? "");
+      const p = parseReplacementPairs(body);
       if (p) for (const [gi, g] of p.groups.entries()) {
         const raw = choices[key + "::g" + gi];
         const cur = typeof raw === "string" ? raw : "";
@@ -3269,7 +3276,7 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
       return { powers, feats, rituals };
     }
     // 「选择一个额外专长：[[X]]或[[Y]]」二选一专长（如行刑者「多才防御」）：按所选授予对应专长
-    const fc = featChoiceData(s.body ?? "");
+    const fc = featChoiceData(body);
     if (fc) {
       const v = typeof choices[key] === "string" ? choices[key] : "";
       if (v) {
@@ -3286,11 +3293,11 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
       const specEl = cnTitle(spec).replace(/元素使$/, "").trim(); // 气/土/火/水
       const EN: Record<string, string> = { "气": "Air", "土": "Earth", "火": "Fire", "水": "Water" };
       if (EN[specEl]) add(lookup("元素提升（" + specEl + "） Elemental Escalation (" + EN[specEl] + ")"));
-      else if (s.powerRef) add(lookup(s.powerRef)); // 未选专精时回退到默认（正文第一个模板）
+      else if (rule.powerRef) add(lookup(rule.powerRef)); // 未选专精时回退到默认（正文第一个模板）
       return { powers, feats, rituals };
     }
     // 普通 / 选择型特性
-    const parsedOpt = parseClassFeatureOptions(s.body);
+    const parsedOpt = parseClassFeatureOptions(body);
     if (parsedOpt.selectable) {
       const chosenVals = choiceVals(choices[key]);
       // 选择型特性引言中可能明确「获得[[专长]]作为…额外专长」（如元素法师的奥术魔宠），
@@ -3331,9 +3338,9 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
       // 哨兵季节变体特性（13级自然循环典范 / 17级动物伙伴威能）：只对所选季节的小节生效，
       // 只授予该季节小节内的 [[威能]]（如17级仅授予暴狼扑击/巨熊耐力/微风携运中的对应一个），
       // 随季节切换自动增删。
-      const seasonSub = seasonSubOf(s.body ?? "", companionSeason);
+      const seasonSub = seasonSubOf(body, companionSeason);
       if (seasonSub) {
-        const { intro } = splitSeasonVariant(s.body ?? "");
+        const { intro } = splitSeasonVariant(body);
         const filtered = (intro + "\n" + seasonSub.body).replace(/^\s*$/gm, "").trim();
         const gates = levelGatedWikiLinks(filtered);
         for (const t of wikiLinkTargets(filtered)) {
@@ -3346,9 +3353,9 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
       }
       // 普通特性：正文内所有 [[威能]] 链接均授予；但「N级时，你获得[[X]]」的威能需达到对应等级才加入（如野蛮人「狂暴打击」5级）；
       // 「如果你有[[X]]」等条件句中的链接只是前提说明，不授予（如法师（学派法师）19级「每日威能」的[[召唤暗影仆从]]）。
-      const gates = levelGatedWikiLinks(s.body);
-      const cond = conditionalGrantLinks(s.body);
-      for (const t of wikiLinkTargets(s.body)) {
+      const gates = levelGatedWikiLinks(body);
+      const cond = conditionalGrantLinks(body);
+      for (const t of wikiLinkTargets(body)) {
         if (cond.has(t)) continue;
         const g = gates.get(t);
         if (g !== undefined && level < g) continue;
@@ -3357,10 +3364,10 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
       // 特性正文以 {{威能}} 模板引用自身威能（如保护者「自然生长」）时直接授予对应威能；
       // 仅当正文明确「获得下列…威能」（如专业射手「获得下列3个威能」）时，才同时授予全部模板引用，
       // 避免把剑法术「获得3个…威能」、召唤自然盟友等「选项池/示例召唤生物」误判为全部授予。
-      const explicitGrantAll = /获得(下列|以下|这些)[^。！？\n]{0,20}?(威能|能力|奥义)/.test(s.body ?? "");
-      const refs = explicitGrantAll ? (s.powerRefs && s.powerRefs.length ? s.powerRefs : s.powerRef ? [s.powerRef] : []) : s.powerRef ? [s.powerRef] : [];
+      const explicitGrantAll = /获得(下列|以下|这些)[^。！？\n]{0,20}?(威能|能力|奥义)/.test(body);
+      const refs = explicitGrantAll ? (rule.powerRefs && rule.powerRefs.length ? rule.powerRefs : rule.powerRef ? [rule.powerRef] : []) : rule.powerRef ? [rule.powerRef] : [];
       for (const ref of refs) add(lookup(ref));
-      addGrantedText(s.body);
+      addGrantedText(body);
     }
     return { powers, feats, rituals };
   };
@@ -3645,14 +3652,14 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
                     ) : (
                       <ClassFeatureItem section={s} fields={entry.fields} choiceKey={entry.id + "::" + s.title} chosen={effSectionChosen(s.title)} innerChosen={choices[entry.id + "::" + s.title + "::inner"]} onChoose={onChoose} lookup={lookup} />
                     )}
-                    {featureOnly && !grp && !isExtra && (() => { const oi = originalFeatureInfo(s.body ?? "", s.title, classes); return oi ? (
-                      <details className="hy-orig-fold">
-                        <summary>原版职业特性</summary>
+                    {featureOnly && !grp && !isExtra && (() => { const oi = originalFeatureInfo(s.body ?? "", s.title, classes); if (!oi) return null; const hasChoice = parseClassFeatureOptions(oi.section.body).selectable; return (
+                      <details className="hy-orig-fold" open={hasChoice}>
+                        <summary>{hasChoice ? "原版职业特性（含选项）" : "原版职业特性"}</summary>
                         <div className="hy-orig-fold-body">
-                          <ClassFeatureItem section={oi.section} fields={oi.entry.fields} choiceKey={entry.id + "::orig::" + oi.section.title} chosen={choices[entry.id + "::orig::" + oi.section.title]} innerChosen={choices[entry.id + "::orig::" + oi.section.title + "::inner"]} onChoose={onChoose} lookup={lookup} />
+                          <ClassFeatureItem section={oi.section} fields={oi.entry.fields} choiceKey={entry.id + "::" + s.title} chosen={choices[entry.id + "::" + s.title]} innerChosen={choices[entry.id + "::" + s.title + "::inner"]} onChoose={onChoose} lookup={lookup} />
                         </div>
                       </details>
-                    ) : null; })()}
+                    ); })()}
                     {(() => { const st = mageStageOf(s.title); return st && !grp && !isExtra ? (
                       <MageSchoolStage stage={st} options={mageSchoolOpts} s1Key={mage1Key} s2Key={mage2Key} exKey={mageExKey} maKey={mageMaKey} s1={mage1} s2={mage2} exSel={mageExSel} maSel={mageMaSel} fields={entry.fields} lookup={lookup} onChoose={onChoose} />
                     ) : null; })()}
