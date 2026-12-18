@@ -1,3 +1,5 @@
+import { BookFilter } from "./components/BookControls";
+import { AssistChip, ChipSet } from "./components/md";
 import { useState, type ReactNode } from "react";
 import { useIsMobile } from "./lib/media";
 import { LEVELS, NOTE_HP, NOTE_REPLACE, NOTE_HUMAN_FEAT } from "./sheet/leveling";
@@ -32,11 +34,7 @@ export const FORMULAS: { title: string; rows: [string, string][] }[] = [
 function LevelTable({ title, children }: { title: string; children: ReactNode }) {
   const [tier, setTier] = useState(0);
   return <>
-    <div className="tier-picker" role="group" aria-label={title + "等级范围"}>
-      {["全部", "1–10 级", "11–20 级", "21–30 级"].map((label, i) =>
-        <button key={label} className={tier === i ? "chip active" : "chip"}
-          aria-pressed={tier === i} onClick={() => setTier(i)}>{label}</button>)}
-    </div>
+    <BookFilter label={title + "等级范围"} options={["全部", "1–10 级", "11–20 级", "21–30 级"]} selected={tier} change={setTier} />
     <div key={tier} className="level-table-wrap" data-tier={tier} tabIndex={0} role="region" aria-label={title}>
       {children}
     </div>
@@ -49,11 +47,11 @@ export default function LearnView({ layout }: { layout: "single" | "double" }) {
   const mobile = useIsMobile();
   return (
     <div className={"learn-view ref-" + layout}>
-      {mobile && <nav className="tier-picker" aria-label="跳转到表格">
+      {mobile && <ChipSet className="tier-picker" aria-label="跳转到表格">
         {topics.map(title =>
-          <button key={title} className="chip"
-            onClick={() => document.getElementById("ref-" + title)?.scrollIntoView({ block: "start" })}>{title}</button>)}
-      </nav>}
+          <AssistChip key={title} label={title}
+            onClick={() => document.getElementById("ref-" + title)?.scrollIntoView({ block: "start" })} />)}
+      </ChipSet>}
       <div className="ref-content">
       <div className="learn-col">
         {FORMULAS.map((f) => (

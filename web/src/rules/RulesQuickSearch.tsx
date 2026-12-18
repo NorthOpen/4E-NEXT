@@ -1,8 +1,9 @@
 import { loadManual, manualBody, type Book } from "./Manual";
 import { createPortal } from "react-dom";
 import { useIsMobile } from "../lib/media";
-import { useRef, useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { FilledTextField, TextButton } from "../components/md";
+import { useRef, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
+import { BookSearch } from "../components/BookControls";
+import { AssistChip, FilledButton, FilledTonalButton, List, ListItem, TextButton } from "../components/md";
 import SheetDialog from "../components/SheetDialog";
 import type { RuleEntry, RulesPayload } from "./types";
 import { buildDocs, highlightHtml, searchRules, suggestEntries, termsOf, type RuleDoc } from "./rulesSearch";
@@ -198,7 +199,7 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
                 <div className="rules-related-title">相关词条</div>
                 <div className="rules-hot">
                   {related.map((r) => (
-                    <button key={r.id} type="button" className="chip" onClick={() => openEntry(r)}>{r.title}</button>
+                    <TextButton key={r.id} onClick={() => openEntry(r)}>{r.title}</TextButton>
                   ))}
                 </div>
               </div>
@@ -207,24 +208,8 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
   );
   const directory = (
     <div className="rules-quick">
-      {reader && mobile && <div className="rules-quick-bar">
-        <div
-          className="rules-quick-field"
-          onKeyDown={(e: ReactKeyboardEvent<HTMLDivElement>) => {
-            if (e.key === "Enter" && hits.length > 0) openEntry(hits[0].entry);
-            if (e.key === "Escape") setQuery("");
-          }}
-        >
-          <FilledTextField
-            value={query}
-            label={"搜索" + book}
-            placeholder="输入规则关键词"
-            onInput={(e) => setQuery((e.target as HTMLInputElement).value ?? "")}
-          />
-        </div>
-        {searching && <TextButton onClick={() => setQuery("")}>清除</TextButton>}
-      </div>}
-
+      {reader && mobile && <BookSearch label={"搜索" + book} value={query} change={setQuery}
+        submit={() => { if (hits[0]) openEntry(hits[0].entry); }} />}
       {error && (
         <p className="rules-note rules-error">
           {error}
@@ -246,7 +231,7 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
           <div className="rules-hot">
             <span className="rules-hot-label">常查</span>
             {(book === "城主手册1" ? ["技能挑战", "陷阱", "经验值", "创建怪物"] : HOT_TERMS).map((t) => (
-              <button key={t} type="button" className="chip" onClick={() => setQuery(t)}>{t}</button>
+              <AssistChip key={t} label={t} onClick={() => setQuery(t)} />
             ))}
           </div>
           <div className="rules-chapters">
@@ -254,25 +239,25 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
               const open = openChapter === c.title;
               return (
                 <div key={c.title} className={"rules-chapter" + (open ? " open" : "")}>
-                  <button type="button" className="rules-chapter-head" onClick={() => setOpenChapter(open ? null : c.title)}>
-                    <span className="material-symbols-outlined">{open ? "expand_more" : "chevron_right"}</span>
+                  <ListItem type="button" tabIndex={0} aria-expanded={open} className="chapter-toggle" onClick={() => setOpenChapter(open ? null : c.title)}>
+                    <span slot="start" className="material-symbols-outlined">{open ? "expand_more" : "chevron_right"}</span>
                     <span className="rules-chapter-title">{c.title}</span>
-                    <span className="rules-chapter-count">{c.sections.length} 节</span>
-                  </button>
+                    <span slot="end" className="rules-chapter-count">{c.sections.length} 节</span>
+                  </ListItem>
                   {open && (
-                    <div className="rules-sections">
+                    <List className="chapter-pages">
                       {c.sections.map((s) => (
                         <div key={s.title} className="book-section">
                           {s.entries.length > 1 && !s.entries.some(id => prepared?.byId.get(id)?.title.trim() === s.title.trim()) &&
                             <strong>{s.title}</strong>}
                           {s.entries.map(id => {
                             const entry = prepared?.byId.get(id);
-                            return entry && <button key={id} aria-current={current?.id === id ? "page" : undefined}
-                              onClick={() => openEntry(entry)}>{entry.title}</button>;
+                            return entry && <ListItem type="button" key={id} aria-current={current?.id === id ? "page" : undefined}
+                              onClick={() => openEntry(entry)}>{entry.title}</ListItem>;
                           })}
                         </div>
                       ))}
-                    </div>
+                    </List>
                   )}
                 </div>
               );
@@ -306,7 +291,7 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
                   <p className="rules-note">你是不是想找：</p>
                   <div className="rules-hot">
                     {suggestions.map((s) => (
-                      <button key={s.id} type="button" className="chip" onClick={() => openEntry(s)}>{s.title}</button>
+                      <AssistChip key={s.id} label={s.title} onClick={() => openEntry(s)} />
                     ))}
                   </div>
                 </>
@@ -339,25 +324,22 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
       )}
   </>;
 
-  const previous = <button className="chip" disabled={position <= 0} onClick={() => openEntry(order[position - 1])}>{!mobile && "← "}上一条</button>;
-  const next = <button className="chip" disabled={position < 0 || position + 1 >= order.length} onClick={() => openEntry(order[position + 1])}>下一条{!mobile && " →"}</button>;
+  const previous = <FilledTonalButton disabled={position <= 0} onClick={() => openEntry(order[position - 1])}>{!mobile && "← "}上一条</FilledTonalButton>;
+  const next = <FilledTonalButton disabled={position < 0 || position + 1 >= order.length} onClick={() => openEntry(order[position + 1])}>下一条{!mobile && " →"}</FilledTonalButton>;
   return <div className="rule-reader">
     {!mobile && <div className="reader-search">
       <strong>{book}</strong>
-      <input type="search" aria-label={"搜索" + book} placeholder={"搜索" + book + "规则"}
-        value={query} onChange={e => setQuery(e.target.value)}
-        onKeyDown={e => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && hits.length) openEntry(hits[0].entry);
-        }} />
+      <BookSearch label={"搜索" + book} value={query} change={setQuery}
+        submit={() => { if (hits[0]) openEntry(hits[0].entry); }} />
     </div>}
     {mobile ? <>
       {createPortal(<nav className="reader-controls" aria-label={book + "翻页"}>
         {previous}
         <span>{position >= 0 ? (position + 1) + " / " + order.length : "—"}</span>
         {next}
-        <button className="reader-fab" onClick={() => setDrawer(true)}>
-          <span aria-hidden="true" className="material-symbols-outlined">menu_book</span>目录
-        </button>
+        <FilledButton className="reader-fab" onClick={() => setDrawer(true)}>
+          <span aria-hidden="true" slot="icon" className="material-symbols-outlined">menu_book</span>目录
+        </FilledButton>
       </nav>, document.body)}
       {drawer && <SheetDialog open headline={book + "目录"} onClose={() => setDrawer(false)}>
         {directory}
@@ -375,10 +357,10 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
         </header>
         {!mobile && subheads.length > 0 && <div className="reader-subheads">
           子条目
-          {subheads.map((label, i) => <button className="chip" key={i} onClick={() => {
+          {subheads.map((label, i) => <TextButton key={i} onClick={() => {
             const node = page.current?.querySelectorAll(".rules-body :is(h2,h3,h4,h5,h6)")[i];
             if (node && page.current) page.current.scrollTop += node.getBoundingClientRect().top - page.current.getBoundingClientRect().top - 60;
-          }}>{label}</button>)}
+          }}>{label}</TextButton>)}
         </div>}
         {detail}
       </> : error || ("正在载入" + book + "…")}

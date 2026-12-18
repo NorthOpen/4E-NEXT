@@ -1,5 +1,7 @@
+import { useIncremental } from "./lib/incremental";
+import { BookFilter, BookSearch } from "./components/BookControls";
 import { useEffect, useMemo, useState } from "react";
-import { FilledTextField, FilledTonalButton } from "./components/md";
+import { List, ListItem, FilledTonalButton } from "./components/md";
 import { loadSearchIndex, loadCategory } from "./data/loaders";
 import type { SearchEntry, Entry } from "./data/types";
 import { CATEGORY_LABELS } from "./data/labels";
@@ -56,8 +58,6 @@ export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
   const [localQuery, setQuery] = useState("");
   const query = sharedQuery ?? localQuery;
   const [failed, setFailed] = useState(false);
-  const [limit, setLimit] = useState(80);
-  useEffect(() => { setLimit(80); }, [query, cat]);
   const [detail, setDetail] = useState<Entry | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [index, setIndex] = useState<SearchEntry[]>([]);
@@ -135,18 +135,14 @@ export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
   const catLabel = cat === MONSTER_CAT ? "怪物" : (CATEGORY_LABELS[cat] ?? cat);
 
   const monster = cat === MONSTER_CAT || (cat === "all" && detail && blocks.has(detail.id));
+  const { visible, sentinelRef, done } = useIncremental<Entry | SearchEntry>(results);
   const renderList = () => (
     <div className="search-view">
       {sharedQuery === undefined && <>
-      <div className="search-row">
-        <FilledTextField value={query} label={cat === "all" ? "全局搜索（名称/关键词/出处）" : "搜索" + catLabel} onInput={(e) => setQuery((e.target as any).value ?? "")} />
-      </div>
-      <div className="cat-chips">
-        {CAT_CHIPS.map((k) => (
-          <button key={k} type="button" className={cat === k ? "chip active" : "chip"} onClick={() => setCat(k)}>{chipLabel(k)}</button>
-        ))}
-        <button type="button" className={cat === "all" ? "chip active" : "chip"} onClick={() => setCat("all")}>全部分类</button>
-      </div>
+      <BookSearch value={query} change={setQuery} label={cat === "all" ? "搜索全部玩家资源" : "搜索" + catLabel} />
+      <BookFilter label="资源分类" options={[...CAT_CHIPS.map(chipLabel), "全部分类"]}
+        selected={cat === "all" ? CAT_CHIPS.length : CAT_CHIPS.indexOf(cat)}
+        change={i => setCat(CAT_CHIPS[i] ?? "all")} />
       </>}
       {failed && <p role="alert">部分资料加载失败，请重新打开目录。</p>}
       <div className="meta">
@@ -166,14 +162,16 @@ export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
               </span>
             </div>
           )}
-          {results.slice(0, cat === "all" ? limit : undefined).map((r) => (
-            <button key={r.id} type="button" className="result-item" onClick={() => open(r)}>
+          <List className="book-resource-list">
+          {visible.map((r) => (
+            <ListItem key={r.id} type="button" aria-current={detail?.id === r.id ? "true" : undefined} onClick={() => open(r)}>
               <span className="result-name">{r.name}{r.nameEn ? " " + r.nameEn : ""}</span>
-              <span className="result-cat">{(CATEGORY_LABELS[r.category] ?? r.category)}{r.source ? " · " + r.source : ""}</span>
-            </button>
+              <span slot="supporting-text">{(CATEGORY_LABELS[r.category] ?? r.category)}{r.source ? " · " + r.source : ""}</span>
+            </ListItem>
           ))}
-          {cat === "all" && results.length > limit &&
-            <button className="result-item" onClick={() => setLimit(n => n + 80)}>加载更多（剩余 {results.length - limit} 条）</button>}
+          </List>
+          <div ref={sentinelRef} aria-hidden="true" />
+          {!done && <span className="meta">正在加载更多…</span>}
         </div>
         {sharedQuery === undefined && panel}
       </div>

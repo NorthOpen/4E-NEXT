@@ -26,6 +26,7 @@ import { MdTabs } from "@material/web/tabs/tabs.js";
 import { MdPrimaryTab } from "@material/web/tabs/primary-tab.js";
 import { MdChipSet } from "@material/web/chips/chip-set.js";
 import { MdAssistChip } from "@material/web/chips/assist-chip.js";
+import { MdFilterChip } from "@material/web/chips/filter-chip.js";
 import { MdInputChip } from "@material/web/chips/input-chip.js";
 
 export const FilledButton = createComponent({ tagName: "md-filled-button", elementClass: MdFilledButton, react: React, events: { onClick: "click" } });
@@ -61,5 +62,6 @@ export const PrimaryTab = createComponent({ tagName: "md-primary-tab", elementCl
 // 玩家添加的每条备注是一枚 input chip（自带删除按钮），末尾的「添加备注」是一枚 assist chip。
 // 形状、状态层、焦点环都由官方组件给出，不再自己画胶囊。
 export const ChipSet = createComponent({ tagName: "md-chip-set", elementClass: MdChipSet, react: React });
+export const FilterChip = createComponent({ tagName: "md-filter-chip", elementClass: MdFilterChip, react: React, events: { onClick: "click" } });
 export const AssistChip = createComponent({ tagName: "md-assist-chip", elementClass: MdAssistChip, react: React, events: { onClick: "click" } });
 export const InputChip = createComponent({ tagName: "md-input-chip", elementClass: MdInputChip, react: React, events: { onClick: "click", onRemove: "remove" } });

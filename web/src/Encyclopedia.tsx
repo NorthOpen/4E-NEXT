@@ -1,3 +1,6 @@
+import { Tabs, PrimaryTab, FilledTonalButton, TextButton, AssistChip, ChipSet, List, ListItem } from "./components/md";
+import { BookSearch } from "./components/BookControls";
+import { useIsMobile } from "./lib/media";
 import { useDeferredValue, useState } from "react";
 import SearchView from "./SearchView";
 import LearnView, { FORMULAS } from "./LearnView";
@@ -19,6 +22,7 @@ const shortcuts = [
 ] as const;
 
 export default function Encyclopedia({ layout }: { layout: "single" | "double" }) {
+  const mobile = useIsMobile();
   const [section, select] = useState<Section>("全部搜索");
   const [query, setQuery] = useState("");
   const term = useDeferredValue(query.trim());
@@ -27,34 +31,45 @@ export default function Encyclopedia({ layout }: { layout: "single" | "double" }
   const tables = ["行动点", "22buy 购点法", "标准等级购物表", "升级信息"].filter(matches);
 
   return <div className="encyclopedia">
-    <nav aria-label="百科目录">
-      {sections.map(name => <button key={name} aria-current={section === name ? "page" : undefined}
-        className={section === name ? "side-btn active" : "side-btn"}
-        onClick={() => select(name)}>
-        <span className="material-symbols-outlined" aria-hidden="true">{sectionIcons[name]}</span>
-        <span className="sb-label">{name}</span>
-      </button>)}
-    </nav>
-    {section === "全部搜索" && <>
-      <div className="book-field">
-        <span className="material-symbols-outlined">search</span>
-        <input type="search" aria-label="搜索百科" placeholder="搜索词条、规则、公式或表名"
-          value={query} onChange={e => setQuery(e.target.value)} />
-      </div>
+    {mobile ? <nav className="book-nav" aria-label="百科目录">
+      {sections.map(name => {
+        const Button = name === section ? FilledTonalButton : TextButton;
+        return <Button key={name} aria-current={section === name ? "page" : undefined} onClick={() => select(name)}>
+          <span slot="icon" className="material-symbols-outlined">{sectionIcons[name]}</span>{name}
+        </Button>;
+      })}
+    </nav> : <Tabs className="book-tabs" aria-label="百科目录" activeTabIndex={sections.indexOf(section)}
+      onChange={event => {
+        const name = sections[(event.target as HTMLElement & { activeTabIndex: number }).activeTabIndex];
+        if (name) select(name);
+      }}>
+      {sections.map(name => <PrimaryTab key={name} inlineIcon>
+        <span slot="icon" className="material-symbols-outlined">{sectionIcons[name]}</span>{name}
+      </PrimaryTab>)}
+    </Tabs>}
+    {section === "全部搜索" && <div className={term ? "book-results" : "book-home"}>
+      <BookSearch label="搜索词条、规则、公式或表名" value={query} change={setQuery} />
       {!term ? <>
-        <div className="book-hot">常用查询
-          {["冲锋", "借机攻击", "战斗优势", "火球术", "矮人", "先攻"].map(word =>
-            <button className="chip" key={word} onClick={() => setQuery(word)}>{word}</button>)}
-        </div>
-        <div className="book-shortcuts">
-          {shortcuts.map(([title, icon, hint]) => <button key={title} onClick={() => select(title)}>
-            <span className="material-symbols-outlined">{icon}</span>
-            <strong>{title}</strong>{hint}
-          </button>)}
-        </div>
+        <section>
+          <h2>常用查询</h2>
+          <ChipSet aria-label="常用查询">
+            {["冲锋", "借机攻击", "战斗优势", "火球术", "矮人", "先攻"].map(word =>
+              <AssistChip key={word} label={word} onClick={() => setQuery(word)} />)}
+          </ChipSet>
+        </section>
+        <section>
+          <h2>浏览资料</h2>
+          <List className="book-shortcuts">
+            {shortcuts.map(([title, icon, hint]) => <ListItem type="button" key={title} onClick={() => select(title)}>
+              <span slot="start" className="material-symbols-outlined">{icon}</span>
+              {title}<span slot="supporting-text">{hint}</span>
+              <span slot="end" className="material-symbols-outlined">chevron_right</span>
+            </ListItem>)}
+          </List>
+        </section>
       </> : <>
         {(formulas.length > 0 || tables.length > 0) && <section className="block">
-          <button className="chip" onClick={() => select("表格速查")}>查看表格速查 →</button>
+          <TextButton onClick={() => select("表格速查")}>查看表格速查 →</TextButton>
           {formulas.map(([key,value]) => <p key={key}><b>{key}</b>　{value}</p>)}
           {tables.join(" · ")}
         </section>}
@@ -64,7 +79,7 @@ export default function Encyclopedia({ layout }: { layout: "single" | "double" }
             <section key={book}><h3 className="block-title">{book}</h3><RulesQuickSearch book={book} sharedQuery={term} /></section>)}
         </div>
       </>}
-    </>}
+    </div>}
     {section === "玩家资源" && <SearchView />}
     {(section === "万律书" || section === "玩家手册1" || section === "城主手册1") && <RulesQuickSearch key={section} book={section} />}
     {section === "表格速查" && <LearnView layout={layout} />}
