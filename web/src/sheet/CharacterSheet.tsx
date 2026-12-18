@@ -2841,7 +2841,33 @@ function mageMaMaster(optA: MageSchool | undefined, optB: MageSchool | undefined
 }
 
 // 单个职业的能力块（classTrait + 职业特性以条目展示 / 简略擅长行）
-function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, classes, magicSchools, panelIds, onAddPowers, onTrackClassPowers, onRemovePowers, onTrackClassFeats, onRemoveFeats, onTrackClassRituals, onRemoveClassRituals, featureOnly, domains }: {
+// 只补充职业详细视图。特性判定和自动授予继续读取原始正文。
+function classDisplaySections(src: string) {
+  const marked = src.replace(/<div>(?=\s*!!![ \t])/g, '<div class="sidebar">');
+  const lore = splitClassLore(marked);
+  const flavor = src.match(/^\s*\/\/([^\n]+?)\/\/\s*(?=@@\.classTrait)/)?.[1];
+  const extra: FeatureSection[] = [];
+  const start = marked.match(/^! [^\n]*职业特性[^\n]*\n/m);
+  if (start && start.index !== undefined) {
+    const rest = marked.slice(start.index + start[0].length);
+    // 旧版转换包把独立说明接在最后一个选择型特性后面。
+    const last = rest.split(/^! /m)[0].split(/^!! /m).pop() ?? "";
+    if (parseClassFeatureOptions(last).selectable) {
+      const rule = last.match(/^---\s*<div class="sidebar">\s*!!![ \t]+([^\n]+)\n([\s\S]*?)<\/div>\s*(?:---)?\s*$/m);
+      if (rule) extra.push({ title:rule[1].trim(), body:prose(rule[2]) });
+    }
+    for (const block of rest.split(/^! /m).slice(1)) {
+      const [title,...lines] = block.split("\n");
+      const body = lines.join("\n").replace(/<div class="sidebar">[\s\S]*?<\/div>/g,"")
+        .replace(/^(?:---+|@@(?:\.\w+)?)\s*$/gm,"").trim();
+      if (body && title.trim() && !/^!! /m.test(body) && !/<\/?\$/.test(body))
+        extra.push({ title:title.trim(), body });
+    }
+  }
+  return {lore,flavor,extra};
+}
+
+export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, classes, magicSchools, panelIds, onAddPowers, onTrackClassPowers, onRemovePowers, onTrackClassFeats, onRemoveFeats, onTrackClassRituals, onRemoveClassRituals, featureOnly, domains }: {
   entry: Entry;
   detail: boolean;
   level: number;
@@ -2894,7 +2920,7 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
   const trait = classTraitHtml(classSrc);
   const features = classFeaturesHtml(classSrc);
   const summary = classSummary(classSrc);
-  const classLore = useMemo(() => splitClassLore(classSrc), [classSrc]);
+  const {lore:classLore,flavor,extra} = useMemo(() => classDisplaySections(classSrc), [classSrc]);
   // 黑暗卫士：支配 / 暴怒 败德二选一（具体效果在败德条目中，选中后用其填充占位特性）
   const vice = useMemo(() => blackguardVices(entry, lookup), [entry, lookup]);
   const viceKey = vice ? entry.id + "::败德" : undefined;
@@ -3524,8 +3550,9 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
 
   if (detail) {
     return (
-      <div className="class-detail">
-        <div className="pf-entry-title">{cleanDisplayName(entry.name)}</div>
+      <div className="class-detail class-ability-detail">
+        <div className="pf-entry-title">{cleanDisplayName(entry.name)} {entry.nameEn}</div>
+        {!featureOnly && flavor && <em><WikiBody body={flavor} fields={entry.fields} lookup={lookup}/></em>}
         {trait && !featureOnly && <div className="class-trait" dangerouslySetInnerHTML={safeHtml(wikiToHtml(splitTraitLabels(trait), entry.fields).replace(/\n{2,}/g, "\n").replace(/\n/g, "<br/>"))} />}
         {!featureOnly && classLore.length > 0 && (
           <div className="race-lore cls-lore">
@@ -3713,8 +3740,8 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
                 </>
               </FeatureFold>
             ))}
-            {sidebarRules.map((s) => (
-              <details className="beast-sub" key={s.title}>
+            {[...sidebarRules,...extra].map((s,i) => (
+              <details className="beast-sub" key={s.title+i}>
                 <summary>{featTitle(s.title).trim()}</summary>
                 {s.body && <div className="beast-sub-body"><div className="pf-body"><WikiBody body={prose(s.body)} fields={entry.fields} lookup={lookup} indent /></div></div>}
               </details>
@@ -5490,6 +5517,7 @@ export default function CharacterSheet({
   const prereqCtx = useMemo(
     () =>
       buildPrereqCtx({
+        classFeatureChoices: char.classFeatureChoices,
         level: char.level,
         raceId: char.raceId,
         subraceId: char.subraceId,
@@ -5499,7 +5527,7 @@ export default function CharacterSheet({
         classes,
         feats,
       }),
-    [char.level, char.raceId, char.subraceId, char.classId, char.classId2, char.hybrid, char.featSlots, races, classes, feats],
+    [char.level, char.raceId, char.subraceId, char.classId, char.classId2, char.hybrid, char.featSlots, char.classFeatureChoices, races, classes, feats],
   );
   // 已选典范的前提是否仍然满足（换职业/删兼职专长/换种族后可能失效，只提示不自动删）
   const paragonPrereqVerdict = useMemo(
@@ -8923,6 +8951,7 @@ return (
       )}
       {slotPicker?.kind === "feat" && (
         <FeatSlotPicker
+          prereq={prereqCtx}
           entries={feats}
           allRaces={races}
           allClasses={classes}

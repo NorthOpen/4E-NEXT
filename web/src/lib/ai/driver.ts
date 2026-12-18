@@ -102,6 +102,7 @@ export function candidatesFor(d: Decision, ctx: EngineCtx, char: Character, leve
   if (d.kind === "paragon" || d.kind === "epic") {
     // 与选择器同一套前提判定：明确不满足的剔掉，无法核对的保留（AI 与用户看到同一批）
     const pre = buildPrereqCtx({
+      classFeatureChoices: char.classFeatureChoices,
       level,
       raceId: char.raceId,
       subraceId: char.subraceId,

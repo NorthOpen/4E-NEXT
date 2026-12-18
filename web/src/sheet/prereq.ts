@@ -10,6 +10,7 @@
 //   · 混职算两个职业，两个职业名都参与匹配。
 
 import type { Entry } from "../data/types";
+import { classFeaturesHtml, parseFeatureSections, parseClassFeatureOptions } from "../lib/wikirender";
 import { baseClassName, cleanDisplayName, zhName } from "./character";
 
 const ROLE_WORDS = ["防御者", "打击者", "控制者", "领导者", "游击者"];
@@ -59,6 +60,8 @@ function entryNames(e: Entry): string[] {
 }
 
 export interface PrereqCtx {
+  featureNames?: Set<string>;
+  featureOptions?: Set<string>;
   level: number;
   /** 角色当前算作成员的名字（种族 + 主职业 + 混职 + 兼职职业） */
   myNames: string[];
@@ -74,6 +77,7 @@ export interface PrereqCtx {
 }
 
 export interface PrereqBuildInput {
+  classFeatureChoices?: Record<string, string | string[]>;
   level: number;
   raceId?: string;
   subraceId?: string;
@@ -109,7 +113,22 @@ export function buildPrereqCtx(input: PrereqBuildInput): PrereqCtx {
   const classEntries = input.classIds
     .map((id) => (id ? input.classes.find((c) => c.id === id) : undefined))
     .filter((c): c is Entry => !!c);
+  const featureNames = new Set<string>();
+  const featureOptions = new Set<string>();
   classEntries.forEach((c, i) => {
+    const body = classFeaturesHtml(c.sourceText ?? "");
+    if (body && input.classFeatureChoices) {
+      for (const s of parseFeatureSections(body).sections) {
+        featureNames.add(zhName(s.title));
+        const selected = input.classFeatureChoices[c.id + "::" + s.title];
+        const choices = Array.isArray(selected) ? selected : [selected];
+        const parsed = parseClassFeatureOptions(s.body);
+        if (parsed.selectable) for (const option of parsed.options) {
+          featureOptions.add(zhName(option.label));
+          if (choices.includes(option.label)) featureNames.add(zhName(option.label));
+        }
+      }
+    }
     const label = i === 0 ? "主职业" : "混职";
     for (const n of entryNames(c)) add(n, label);
     for (const r of splitList(c.role ?? c.fields?.role ?? "")) myRoles.add(r);
@@ -144,6 +163,7 @@ export function buildPrereqCtx(input: PrereqBuildInput): PrereqCtx {
 
   return {
     level: input.level,
+    featureNames, featureOptions,
     myNames: [...myNames],
     nameLabels,
     myRoles: [...myRoles],
@@ -170,7 +190,13 @@ export type PrereqVerdict = "ok" | "blocked" | "confirm";
 export function checkPrereq(pre: string, ctx: PrereqCtx): PrereqVerdict {
   const raw = (pre ?? "").trim();
   if (!raw) return "ok";
-  const text = stripLinks(raw);
+  let text = stripLinks(raw);
+  if (!/或|任选|任一/.test(text)) {
+    for (const m of text.matchAll(/「([^」]+)」职业特性/g)) {
+      if (ctx.featureNames?.has(m[1])) text = text.replace(m[0], "");
+      else if (ctx.featureOptions?.has(m[1])) return "blocked";
+    }
+  }
 
   // 等级前提：如「21级」
   const lvM = text.match(/(\d+)级/);
@@ -197,6 +223,14 @@ export function checkPrereq(pre: string, ctx: PrereqCtx): PrereqVerdict {
     const ex = foundNames(allNames, excluded[1]);
     if (ex.some((n) => ctx.myNames.includes(n))) return "blocked";
   } else {
+    // 单独列出的种族、职业是并列要求。带“或”的复杂选择仍沿用宽松规则。
+    if (!/或|任选|任一|[、/]/.test(text)) {
+      const parts = text.split(/[,，]/).map(s => s.trim());
+      const race = parts.filter(s => ctx.raceNames.includes(s));
+      const cls = parts.filter(s => ctx.classNames.includes(s));
+      if (race.length === 1 && cls.length === 1 &&
+          (!ctx.myNames.includes(race[0]) || !ctx.myNames.includes(cls[0]))) return "blocked";
+    }
     const found = foundNames(allNames, text);
     if (found.length && !found.some((n) => ctx.myNames.includes(n))) return "blocked";
   }

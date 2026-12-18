@@ -891,8 +891,9 @@ export default function EntryCard({ entry, lookup, frame, jump, optionalOn, acti
   // 生物（词条页的怪物与生物库条目）：数据块本身就是一张完整卡片，与主持页的 MonsterCard 同一渲染，
   // 不再套 generic-card 外壳（否则卡片里再套一张卡片）。标题宏 {{!!title}} 由 MonsterCard 兜底成条目名。
   // 正文为空（新建条目/编辑预览）仍交给 GenericCard，保留编辑态的结构占位。
-  if (entry.category === "creature" && entry.sourceText && !frame) {
-    return <MonsterCard text={entry.sourceText} title={entry.name} fields={entry.fields} />;
+  if (entry.category === "creature" && !frame) {
+    const text = /<div class="?creature"?>/i.test(entry.details ?? "") ? entry.details : entry.sourceText;
+    if (text) return <MonsterCard text={text} title={entry.name} fields={entry.fields} />;
   }
   return <GenericCard entry={entry} frame={frame} jump={jump} />;
 }

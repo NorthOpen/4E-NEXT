@@ -5852,5 +5852,181 @@
     "ritualLevel": "6",
     "keySkill": "神秘（无检定）",
     "ritualCategory": "旅行"
+  },
+  {
+    "id": "显尸之光 Corpse Light",
+    "name": "显尸之光",
+    "nameEn": "Corpse Light",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "sourceText": "<div class=ritual>\n! {{!!title}} ^^{{!!source}}^^\n//冷焰照出潜伏的亡者。//\n<div class=ritualinfo>\n<span>''等级：''{{!!ritual-level}}</span>\n<span>''材料花费：''25gp</span>\n<span>''类别：''{{!!ritual-catagory}}</span>\n<span>''市场价格：''100gp</span>\n<span>''时间：''10分钟</span>\n<span>''关键技能：''{{!!key-skill}}</span>\n<span>''持续时间：''1小时</span>\n</div>\n@@.indent\n指定物品发出如提灯的无热绿光。光内及进入光区的等级≤检定结果−10的不死生物泛起无害绿焰，变形、幻术也无法遮掩。隐形者暴露所在方格，仍有全隐蔽。\n@@\n</div>",
+    "fields": {
+      "source": "Open Grave 49–50",
+      "ritual-level": "2",
+      "ritual-catagory": "预言",
+      "key-skill": "神秘或宗教"
+    },
+    "wiki": {
+      "transclusions": [],
+      "links": [],
+      "macros": [],
+      "headings": [
+        "{{!!title}} ^^{{!!source}}^^"
+      ]
+    },
+    "ritualLevel": "2",
+    "keySkill": "神秘或宗教",
+    "ritualCategory": "预言"
+  },
+  {
+    "id": "临终视界 Last Sight Vision",
+    "name": "临终视界",
+    "nameEn": "Last Sight Vision",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "sourceText": "<div class=ritual>\n! {{!!title}} ^^{{!!source}}^^\n//亡者的最后一幕在眼前重现。//\n<div class=ritualinfo>\n<span>''等级：''{{!!ritual-level}}</span>\n<span>''材料花费：''25gp</span>\n<span>''类别：''{{!!ritual-catagory}}</span>\n<span>''市场价格：''100gp</span>\n<span>''时间：''10分钟</span>\n<span>''关键技能：''{{!!key-skill}}</span>\n<span>''持续时间：''至少2轮</span>\n</div>\n@@.indent\n面对头骨或有头尸体，以死者视听重历临终时刻。升级后才能对同一遗骸再次施展。\n@@\n<table class=\"dndTable\">\n<tr class=\"header\"><td>检定结果</td><td>回溯时长</td></tr>\n<tr><td>≤19</td><td>2轮</td></tr>\n<tr><td>20–29</td><td>4轮</td></tr>\n<tr><td>30–39</td><td>6轮</td></tr>\n<tr><td>≥40</td><td>10轮</td></tr>\n</table>\n</div>",
+    "fields": {
+      "source": "Open Grave 49–50",
+      "ritual-level": "2",
+      "ritual-catagory": "预言",
+      "key-skill": "神秘或宗教"
+    },
+    "wiki": {
+      "transclusions": [],
+      "links": [],
+      "macros": [],
+      "headings": [
+        "{{!!title}} ^^{{!!source}}^^"
+      ]
+    },
+    "ritualLevel": "2",
+    "keySkill": "神秘或宗教",
+    "ritualCategory": "预言"
+  },
+  {
+    "id": "不死结界 Undead Ward",
+    "name": "不死结界",
+    "nameEn": "Undead Ward",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "sourceText": "<div class=ritual>\n! {{!!title}} ^^{{!!source}}^^\n//刻痕亮起，亡者止步。//\n<div class=ritualinfo>\n<span>''等级：''{{!!ritual-level}}</span>\n<span>''材料花费：''35gp</span>\n<span>''类别：''{{!!ritual-catagory}}</span>\n<span>''市场价格：''130gp</span>\n<span>''时间：''30分钟</span>\n<span>''关键技能：''{{!!key-skill}}</span>\n<span>''持续时间：''直到破坏</span>\n</div>\n@@.indent\n刻闭环（每内部格1分钟）或线（每2格1分钟）。等级低于检定结果−10的不死生物不能穿越、隔界影响生物或影响结界。其他不死生物穿越时受等于检定结果的光耀伤害并破界。能穿越者可用标准动作涂抹刻痕破界。\n@@\n</div>",
+    "fields": {
+      "source": "Open Grave 49–50",
+      "ritual-level": "3",
+      "ritual-catagory": "防护",
+      "key-skill": "神秘"
+    },
+    "wiki": {
+      "transclusions": [],
+      "links": [],
+      "macros": [],
+      "headings": [
+        "{{!!title}} ^^{{!!source}}^^"
+      ]
+    },
+    "ritualLevel": "3",
+    "keySkill": "神秘",
+    "ritualCategory": "防护"
+  },
+  {
+    "id": "骷髅岗哨 Skull Watch",
+    "name": "骷髅岗哨",
+    "nameEn": "Skull Watch",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "sourceText": "<div class=ritual>\n! {{!!title}} ^^{{!!source}}^^\n//空眼窝中闪过微光。//\n<div class=ritualinfo>\n<span>''等级：''{{!!ritual-level}}</span>\n<span>''材料花费：''80gp</span>\n<span>''类别：''{{!!ritual-catagory}}</span>\n<span>''市场价格：''175gp</span>\n<span>''时间：''10分钟</span>\n<span>''关键技能：''{{!!key-skill}}</span>\n<span>''持续时间：''4小时</span>\n</div>\n@@.indent\n头骨用你的察觉调整值+5警戒，无听嗅觉，忽略你、指定个体及按外貌、类型、种族或明显装备划分的豁免群体。发现入侵时向1英里内的你传递心灵警报。标准动作借其视野，自身目盲，自由动作退出。移动无碍，毁坏静默终止。\n@@\n</div>",
+    "fields": {
+      "source": "Open Grave 49–50",
+      "ritual-level": "4",
+      "ritual-catagory": "防护",
+      "key-skill": "神秘（无需检定）"
+    },
+    "wiki": {
+      "transclusions": [],
+      "links": [],
+      "macros": [],
+      "headings": [
+        "{{!!title}} ^^{{!!source}}^^"
+      ]
+    },
+    "ritualLevel": "4",
+    "keySkill": "神秘（无需检定）",
+    "ritualCategory": "防护"
+  },
+  {
+    "id": "墓视术 Gravesight",
+    "name": "墓视术",
+    "nameEn": "Gravesight",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "sourceText": "<div class=ritual>\n! {{!!title}} ^^{{!!source}}^^\n//借亡者之眼遥望远方。//\n<div class=ritualinfo>\n<span>''等级：''{{!!ritual-level}}</span>\n<span>''材料花费：''250gp</span>\n<span>''类别：''{{!!ritual-catagory}}</span>\n<span>''市场价格：''680gp</span>\n<span>''时间：''30分钟</span>\n<span>''关键技能：''{{!!key-skill}}</span>\n<span>''持续时间：''24小时</span>\n</div>\n@@.indent\n施法全程让活动的不死目标留在5格内。标准动作借其感官，使用自己的察觉调整值，自身盲聋，自由动作结束。目标被毁即终止。目标视作探知传感器，进入[[禁制术 Forbiddance]]等强力防护区时无法传回感知。\n@@\n<table class=\"dndTable\">\n<tr class=\"header\"><td>检定结果</td><td>感知距离</td></tr>\n<tr><td>≤19</td><td>1英里</td></tr>\n<tr><td>20–29</td><td>3英里</td></tr>\n<tr><td>30–39</td><td>6英里</td></tr>\n<tr><td>≥40</td><td>10英里</td></tr>\n</table>\n</div>",
+    "fields": {
+      "source": "Open Grave 49–50",
+      "ritual-level": "8",
+      "ritual-catagory": "探知",
+      "key-skill": "神秘"
+    },
+    "wiki": {
+      "transclusions": [],
+      "links": [
+        {
+          "target": "禁制术 Forbiddance"
+        }
+      ],
+      "macros": [],
+      "headings": [
+        "{{!!title}} ^^{{!!source}}^^"
+      ]
+    },
+    "ritualLevel": "8",
+    "keySkill": "神秘",
+    "ritualCategory": "探知"
+  },
+  {
+    "id": "尸体传送门 Corpse Gate",
+    "name": "尸体传送门",
+    "nameEn": "Corpse Gate",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "sourceText": "<div class=ritual>\n! {{!!title}} ^^{{!!source}}^^\n//一截指骨指明归途。//\n<div class=ritualinfo>\n<span>''等级：''{{!!ritual-level}}</span>\n<span>''材料花费：''800gp</span>\n<span>''类别：''{{!!ritual-catagory}}</span>\n<span>''市场价格：''4200gp</span>\n<span>''时间：''1小时</span>\n<span>''关键技能：''{{!!key-skill}}</span>\n<span>''持续时间：''特殊</span>\n</div>\n@@.indent\n持至少指尖大小的目标遗体碎片，仿照[[连接传送门 Linked Portal]]通往尸体所在地，完成时消耗碎片。目标非普通尸体（包括活物、活动尸体、不死生物）或跨位面则失败且不耗任何材料。\n@@\n<table class=\"dndTable\">\n<tr class=\"header\"><td>检定结果</td><td>开启时长</td></tr>\n<tr><td>≤19</td><td>1轮</td></tr>\n<tr><td>20–39</td><td>3轮</td></tr>\n<tr><td>≥40</td><td>5轮</td></tr>\n</table>\n</div>",
+    "fields": {
+      "source": "Open Grave 49–50",
+      "ritual-level": "14",
+      "ritual-catagory": "旅行",
+      "key-skill": "神秘"
+    },
+    "wiki": {
+      "transclusions": [],
+      "links": [
+        {
+          "target": "连接传送门 Linked Portal"
+        }
+      ],
+      "macros": [],
+      "headings": [
+        "{{!!title}} ^^{{!!source}}^^"
+      ]
+    },
+    "ritualLevel": "14",
+    "keySkill": "神秘",
+    "ritualCategory": "旅行"
   }
 ]

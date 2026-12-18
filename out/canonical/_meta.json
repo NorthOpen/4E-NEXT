@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-04T00:38:32.191Z",
+  "generatedAt": "2026-12-18T03:31:30.473Z",
   "initial": false,
   "changes": {
-    "added": 0,
-    "changed": 2,
+    "added": 6,
+    "changed": 0,
     "removed": 0
   },
   "categories": {
@@ -49,8 +49,8 @@
       "invalid": 0
     },
     "ritual": {
-      "count": 164,
-      "valid": 164,
+      "count": 170,
+      "valid": 170,
       "invalid": 0
     },
     "reference": {
@@ -110,8 +110,8 @@
     }
   },
   "totals": {
-    "count": 16170,
-    "valid": 16170,
+    "count": 16176,
+    "valid": 16176,
     "invalid": 0
   }
 }

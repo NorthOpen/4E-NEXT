@@ -243,6 +243,12 @@ export default function HomebrewView({ layout }: { layout: "single" | "double" }
               <span>校验失败 <b className="red">{result.rejected.length}</b> 条</span>
               <span>冲突解决 <b>{result.conflicts.length}</b> 条</span>
             </div>
+            {result.warnings.length > 0 && (
+              <div className="resource-sub block">
+                <h4>正文引用警告（继续导入将保留原链接，可取消导入）</h4>
+                <ul>{result.warnings.map(w => <li key={w.id}><b>{w.id}</b>：{w.reasons.join("；")}</li>)}</ul>
+              </div>
+            )}
             {result.rejected.length > 0 && (
               <div className="resource-sub block">
                 <h4>未通过（需修正后再导入）</h4>

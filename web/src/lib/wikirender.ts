@@ -523,7 +523,12 @@ export function parseClassFeatureOptions(body: string | undefined): ClassFeature
     });
   } else if (labelOpts.length >= 2) {
     firstIdx = labelOpts[0].index;
-    options = labelOpts.map((o) => ({ label: o.label, desc: o.desc }));
+    // 同级粗体选项之后的三级说明章节可能也含粗体术语，不属于选择列表。
+    const boundary = body.slice(labelOpts[1].index).search(/\n!!!\s/);
+    const end = boundary < 0 ? body.length : labelOpts[1].index + boundary;
+    options = labelOpts.filter(o => o.index < end).map(o => ({
+      label: o.label, desc: o.desc.split(/\n!!!\s/)[0].trim(),
+    }));
   } else if (slashOpts.length >= 2) {
     // E 形态：行首「//选项名：//」斜体条目作为选项（混职督军「督军领导」）
     firstIdx = slashOpts[0].index;

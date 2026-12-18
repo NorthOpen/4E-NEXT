@@ -184506,6 +184506,72 @@
     "text": "坐骑召唤 Steed Summons 仪式 EPG 神秘（无检定）"
   },
   {
+    "id": "显尸之光 Corpse Light",
+    "name": "显尸之光",
+    "nameEn": "Corpse Light",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "text": "显尸之光 Corpse Light 仪式 Open Grave 49–50 神秘或宗教"
+  },
+  {
+    "id": "临终视界 Last Sight Vision",
+    "name": "临终视界",
+    "nameEn": "Last Sight Vision",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "text": "临终视界 Last Sight Vision 仪式 Open Grave 49–50 神秘或宗教"
+  },
+  {
+    "id": "不死结界 Undead Ward",
+    "name": "不死结界",
+    "nameEn": "Undead Ward",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "text": "不死结界 Undead Ward 仪式 Open Grave 49–50 神秘"
+  },
+  {
+    "id": "骷髅岗哨 Skull Watch",
+    "name": "骷髅岗哨",
+    "nameEn": "Skull Watch",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "text": "骷髅岗哨 Skull Watch 仪式 Open Grave 49–50 神秘（无需检定）"
+  },
+  {
+    "id": "墓视术 Gravesight",
+    "name": "墓视术",
+    "nameEn": "Gravesight",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "text": "墓视术 Gravesight 仪式 Open Grave 49–50 神秘"
+  },
+  {
+    "id": "尸体传送门 Corpse Gate",
+    "name": "尸体传送门",
+    "nameEn": "Corpse Gate",
+    "category": "ritual",
+    "tags": [
+      "仪式"
+    ],
+    "source": "Open Grave 49–50",
+    "text": "尸体传送门 Corpse Gate 仪式 Open Grave 49–50 神秘"
+  },
+  {
     "id": "宝藏猎人 Treasure Hunter",
     "name": "宝藏猎人",
     "nameEn": "Treasure Hunter",
