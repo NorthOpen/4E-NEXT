@@ -157,13 +157,11 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: "search",
-    title: "规则",
-    body: "提供部分常用规则的快速浏览与万律的词条查询。",
-    // 标题与正文讲的是「规则」页（万律速查 + 派生数值 / 技能检定公式表 + 行动点），
-    // 高亮与跳转因此都落在导航轨的「规则」上，而不是旁边的「词条」。
-    anchor: ["[data-tour='nav-learn']", "[data-tour='mob-more']"],
-    mobileNote: "手机端「词条」与「规则」都收在底栏的「更多」里。",
-    view: "learn",
+    title: "百科",
+    body: "一起搜索玩家资源和万律书，或在表格速查中查阅公式与升级表。",
+    anchor: ["[data-tour='nav-search']", "[data-tour='mob-more']"],
+    mobileNote: "手机端的百科在底栏「更多」里。",
+    view: "search",
     prefer: "right",
   },
   {

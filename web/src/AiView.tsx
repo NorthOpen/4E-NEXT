@@ -36,7 +36,8 @@ import EntryCard from "./sheet/EntryCard";
 import PickerModal from "./sheet/PickerModal";
 import ClassPickerModal from "./sheet/ClassPickerModal";
 import { applyAbilityScores, applyClassPick, applyLevel, applyRacePick } from "./sheet/transitions";
-import { BUY_POINTS, defaultCharacter, purchaseAbilities, racialBonus, type Character, type PowerSlots } from "./sheet/character";
+import { BUY_POINTS, defaultCharacter, purchaseAbilities, type Character, type PowerSlots } from "./sheet/character";
+import { raceAdjustments } from "./sheet/subrace";
 
 interface CardData {
   powers: Entry[];
@@ -279,7 +280,7 @@ export default function AiView({
         cfg,
         brief: cardBrief(workChar, { nameOf }),
         current: purchaseAbilities(workChar),
-        racial: racialBonus(race, workChar.raceAbility2Choice),
+        racial: raceAdjustments(race, data?.races ?? [], workChar).bonus,
         raceName: race?.name ?? "",
         className: cls?.name ?? "",
         level: workChar.level,
