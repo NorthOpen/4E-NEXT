@@ -6,7 +6,7 @@ import {
   serializeItemSet, parseSetBonuses, parseSetBonusesJson, serializeTerms, parseTerms,
   parseLevelSectionsJson, serializeLevelSections, parseLevelSections,
   serializeRitualInfo, parseRitualInfo,
-  parseCreatureBlockJson, serializeCreatureBlock, parseCreatureBlock,
+  parseCreatureBlockJson, serializeCreatureBlock, parseCreatureBlock, extractCreatureInner,
   sectionBetweenWiki, extractLinks,
 } from "../homebrewSchema";
 import { specFor } from "./index";
@@ -187,8 +187,8 @@ export function draftToForm(entry: Entry): Record<string, string> {
     const full = ((entry as Record<string, unknown>).details as string) || entry.sourceText || "";
     const blk = parseCreatureBlock(full);
     if (blk) form.creatureBlock = JSON.stringify(blk);
-    const lore = (form.sourceText ?? "").replace(/<div class="?creature"?>[\s\S]*?<\/div>/i, "").replace(/\n{3,}/g, "\n\n").trim();
-    form.sourceText = lore;
+    const block = extractCreatureInner(entry.sourceText ?? "");
+    if (blk && block) form.sourceText = entry.sourceText.replace(block, "").trim();
   }
   // 威能引用类：正文（或 details 兜底）→ 等级特性小节；剥离「前提条件：{{!!prerequisite}}」首行
   if (POWER_REF_CATEGORIES.has(entry.category)) {

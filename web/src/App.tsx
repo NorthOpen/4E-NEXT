@@ -3,9 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ThemeProvider, useTheme } from "./ThemeProvider";
 import CharacterSheet from "./sheet/CharacterSheet";
 import { exportCharacterCard, type ExportFormat } from "./lib/exportImage";
-import SearchView from "./SearchView";
+import Encyclopedia from "./Encyclopedia";
 import SettingsView from "./SettingsView";
-import LearnView from "./LearnView";
 import AiView from "./AiView";
 import ReserveView from "./ReserveView";
 import OverviewView from "./OverviewView";
@@ -33,11 +32,11 @@ import { useIsMobile } from "./lib/media";
 
 // 导出给 lib/tutorial —— 教学步骤要指明「这一步切到哪个页面」。
 // type 导入在编译期被抹掉，不会和 App 形成运行时循环依赖。
-export type View = "sheet" | "background" | "reserve" | "overview" | "guide" | "search" | "learn" | "ai" | "homebrew" | "settings";
+export type View = "sheet" | "background" | "reserve" | "overview" | "guide" | "search" | "ai" | "homebrew" | "settings";
 type Layout = "single" | "double";
 
 // 手机端底部导航（MD3 NavigationBar）：只放建卡/跑团最常用的 4 个顶级目标。
-// MD3 规定 NavigationBar 容纳 3–5 项，其余入口（存档 / 导引 / 私设 / 词条 / 规则 / 设置）
+// MD3 规定 NavigationBar 容纳 3–5 项，其余入口（存档 / 导引 / 私设 / 百科 / 设置）
 // 收进「更多」底部面板，避免把底栏塞成密集图标条。
 const MOBILE_NAV: { view: View; icon: string; label: string }[] = [
   { view: "sheet", icon: "person", label: "人物" },
@@ -67,7 +66,7 @@ const GM_NAV: { view: string; icon: string; label: string }[] = [
 ];
 
 /** 这些页面由「更多」面板承载：命中时把底栏的「更多」标为选中，用户才知道自己在哪 */
-const MOBILE_MORE_VIEWS: View[] = ["search", "learn", "ai", "homebrew", "settings"];
+const MOBILE_MORE_VIEWS: View[] = ["search", "ai", "homebrew", "settings"];
 
 // S 曲线羽化：多段渐停近似缓动，底部渐隐更自然
 function featherMask(feather: number): string {
@@ -325,15 +324,6 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [portraitOriginal, portraitCropped]);
 
-  // 把某张卡的立绘同步进主题显示（activeId 不变的路径：导入/新建人物卡/清空）
-  function syncPortraitFromChar(c: Character) {
-    if (c.portraitOriginal) {
-      void applyPortrait(c.portraitOriginal, c.portraitCropped ?? null);
-    } else {
-      clearPortrait();
-    }
-  }
-
   // 教学模式：自动播放与设置页手动开启走同一条路径。
   // 无论看完、跳过还是中途退出都会记下「已看过」—— 每次打开都弹一遍比少讲一次烦人得多。
   // 结束时回到人物页，用户落地就能直接开始车卡。
@@ -375,9 +365,9 @@ function Shell() {
    * 用给定内容新建一张人物卡并切过去（存档页「新建人物卡」与 AI 页「从零建卡」共用）。
    * AI 页会先把「目标等级的空白卡」准备好再调这里，所以切过去之后 AI 的落子就直接写进这张新卡。
    */
-  function addCardWith(c: Character) {
+  function addCardWith(c: Character, name?: string) {
     // 新列表要基于「已落盘」的那份，否则当前卡刚改的内容会被渲染快照覆盖掉
-    const card: SavedCard = { id: uid(), name: "角色 " + (cards.length + 1), char: c, updatedAt: Date.now() };
+    const card: SavedCard = { id: uid(), name: name?.trim() || "角色 " + (cards.length + 1), char: c, updatedAt: Date.now() };
     if (saveTimerRef.current) {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -526,7 +516,7 @@ function Shell() {
     if (!result.ok && !result.canceled) throw new Error("写入文件失败：" + result.reason);
   }
 
-  // 导入存档：解析并覆盖当前卡片（校验格式）
+  // 导入始终创建独立存档，同名或重复导入也不覆盖已有卡。
   function importSave(file: File) {
     const reader = new FileReader();
     reader.onload = () => {
@@ -534,13 +524,9 @@ function Shell() {
         const data = JSON.parse(String(reader.result));
         const c = data && (data.pages && data.pages.character) ? migrateCharacter(data.pages.character) : null;
         if (!c || data.app !== "4enext") throw new Error("bad");
-        setChar(c);
-        syncPortraitFromChar(c);
-        setCards((p) => {
-          const next = p.map((x) => (x.id === activeId ? { ...x, char: c, name: c.name || x.name, updatedAt: Date.now() } : x));
-          saveCards(next);
-          return next;
-        });
+        addCardWith(c, c.name);
+        setCardOpen(false);
+        setView("sheet");
       } catch {
         window.alert("导入失败：文件格式不正确（请使用本应用的导出文件）。");
       }
@@ -657,8 +643,7 @@ function Shell() {
             {guideRun && guideCard ? <span className="sb-run-dot" aria-hidden="true" /> : null}
           </button>
         )}
-        <button type="button" className={isActive("search") ? "side-btn active" : "side-btn"} data-tour="nav-search" title="词条" onClick={() => openPlayerPage("search")}><span className="material-symbols-outlined">search</span><span className="sb-label">词条</span></button>
-        <button type="button" className={isActive("learn") ? "side-btn active" : "side-btn"} data-tour="nav-learn" title="规则" onClick={() => openPlayerPage("learn")}><span className="material-symbols-outlined">school</span><span className="sb-label">规则</span></button>
+        <button type="button" className={isActive("search") ? "side-btn active" : "side-btn"} data-tour="nav-search" title="百科" onClick={() => openPlayerPage("search")}><span className="material-symbols-outlined">menu_book</span><span className="sb-label">百科</span></button>
         <button type="button" className={aiActive ? "side-btn active" : "side-btn"} data-tour="nav-ai" title={appMode === "gm" ? "AI（主持）" : "AI 车卡"} onClick={openAiPage}><span className="material-symbols-outlined">auto_awesome</span><span className="sb-label">AI</span></button>
         <button type="button" className={isActive("settings") ? "side-btn active" : "side-btn"} data-tour="nav-settings" title="设置" onClick={() => openPlayerPage("settings")}><span className="material-symbols-outlined">settings</span><span className="sb-label">设置</span></button>
         <div className="rail-spacer" />
@@ -740,8 +725,7 @@ function Shell() {
             />
           )}
           {view === "overview" && <OverviewView layout={layout} char={char} setChar={setChar} />}
-          {view === "search" && <SearchView />}
-          {view === "learn" && <LearnView layout={layout} />}
+          {view === "search" && <Encyclopedia layout={layout} />}
           {view === "ai" && (
             <AiView layout={layout} char={char} setChar={setChar} onNewCard={addCardWith} />
           )}
@@ -825,13 +809,8 @@ function Shell() {
               <span className="material-symbols-outlined mob-more-arrow">chevron_right</span>
             </button>
             <button type="button" className="mob-more-item" onClick={() => { setMobileMore(false); openPlayerPage("search"); }}>
-              <span className="material-symbols-outlined mob-more-ic">search</span>
-              <span className="mob-more-text"><span className="mob-more-label">词条</span><span className="mob-more-sub">按名称检索规则词条</span></span>
-              <span className="material-symbols-outlined mob-more-arrow">chevron_right</span>
-            </button>
-            <button type="button" className="mob-more-item" onClick={() => { setMobileMore(false); openPlayerPage("learn"); }}>
-              <span className="material-symbols-outlined mob-more-ic">school</span>
-              <span className="mob-more-text"><span className="mob-more-label">规则</span><span className="mob-more-sub">万律速查</span></span>
+              <span className="material-symbols-outlined mob-more-ic">menu_book</span>
+              <span className="mob-more-text"><span className="mob-more-label">百科</span><span className="mob-more-sub">玩家资源、万律书与常用表格</span></span>
               <span className="material-symbols-outlined mob-more-arrow">chevron_right</span>
             </button>
             <button type="button" className="mob-more-item" onClick={() => { setMobileMore(false); openAiPage(); }}>

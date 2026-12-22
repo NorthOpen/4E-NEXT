@@ -6,6 +6,7 @@ import { cleanDisplayName, zhName } from "./character";
 import type { Entry } from "../data/types";
 import { DeepSearchField, matchByName, matchDeep } from "./DeepSearch";
 import { featTierOf } from "./candidates";
+import { checkPrereq, type PrereqCtx } from "./prereq";
 
 const TIERS = ["英雄", "典范", "传奇"];
 const FEAT_TYPES = ["种族", "职业", "技能", "流派", "通用"];
@@ -25,6 +26,7 @@ function containsWord(text: string, word: string): boolean {
 }
 
 interface Props {
+  prereq?: PrereqCtx;
   entries: Entry[];
   loading?: boolean;
   allRaces: Entry[];
@@ -37,7 +39,7 @@ interface Props {
   onClose: () => void;
 }
 
-export default function FeatSlotPicker({ entries, loading, allRaces, allClasses, currentLevel, currentId, lookup, onSelect, onClear, onClose }: Props) {
+export default function FeatSlotPicker({ entries, loading, allRaces, allClasses, currentLevel, currentId, lookup, onSelect, onClear, onClose, prereq }: Props) {
   const [tier, setTier] = useState<string>(featTierOf(currentLevel)); // 同源实现，见 sheet/candidates.ts
   const [type, setType] = useState("");
   const [query, setQuery] = useState("");
@@ -106,11 +108,16 @@ export default function FeatSlotPicker({ entries, loading, allRaces, allClasses,
         <div className="meta">显示 {filtered.length} 条</div>
         <div className="picker-cards">
           {loading && entries.length === 0 && <p className="hint">正在加载专长数据…</p>}
-          {!loading && visible.map((f) => (
+          {!loading && visible.map((f) => {
+            const verdict = prereq && checkPrereq(f.prerequisite ?? "", prereq);
+            return (
             <button key={f.id} type="button" className={f.id === currentId ? "picker-card selected" : "picker-card"} onClick={() => { onSelect(f.id); onClose(); }}>
+              {verdict === "blocked" && <span className="hint">当前未满足前提，仍可选择</span>}
+              {verdict === "confirm" && <span className="hint">请手动核对前提</span>}
               <EntryCard entry={f} lookup={lookup} />
             </button>
-          ))}
+            );
+          })}
           {!loading && filtered.length === 0 && <p className="hint">无匹配专长。</p>}
           {!done && !loading && <div ref={sentinelRef} className="incremental-sentinel">滚动加载更多…</div>}
         </div>

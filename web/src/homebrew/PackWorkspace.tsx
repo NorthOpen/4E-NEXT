@@ -3,6 +3,8 @@ import type { Entry } from "../data/types";
 import { CATEGORY_LABELS, CATEGORY_ORDER } from "../data/labels";
 import { Checkbox, FilledButton, FilledTextField, IconButton, OutlinedButton, Switch, TextButton } from "../components/md";
 import EntryCard from "../sheet/EntryCard";
+import { loadOfficialCategory } from "../data/loaders";
+import SheetPreview, { hasSheetPreview } from "./SheetPreview";
 import EntryEditor from "./EntryEditor";
 import { downloadText, fmtDate } from "./util";
 import { fmtBytes } from "../lib/storage";
@@ -150,6 +152,23 @@ export default function PackWorkspace({
 
   const shown = useMemo(() => filtered.slice((page - 1) * pageSize, page * pageSize), [filtered, page, pageSize]);
   const detail = useMemo(() => entries.find((e) => e.id === detailId) ?? null, [entries, detailId]);
+  const [powers, setPowers] = useState<Entry[]>([]);
+  const needsPowers = !!detail && hasSheetPreview(detail) && !powers.length;
+  useEffect(() => {
+    if (!needsPowers) return;
+    let active = true;
+    void loadOfficialCategory("power").then(rows => {
+      if (active) setPowers(rows);
+    }).catch(console.error);
+    return () => { active = false; };
+  }, [needsPowers]);
+  const refs = useMemo(() => {
+    const map = new Map(powers.map(e => [e.id, e]));
+    for (const p of allPools) if (p.enabled) for (const e of p.entries) map.set(e.id, e);
+    // 即使正在查看未启用的包，也能在本包内预览它自己的引用。
+    for (const e of entries) map.set(e.id, e);
+    return map;
+  }, [powers, allPools, entries]);
   const pickedSet = useMemo(() => new Set(picked), [picked]);
   const pageAllPicked = shown.length > 0 && shown.every((e) => pickedSet.has(e.id));
 
@@ -473,7 +492,9 @@ export default function PackWorkspace({
                 <TextButton onClick={() => doDuplicate(detail.id)}>复制</TextButton>
                 <TextButton className="hb-del" onClick={() => { setPendingDelete([detail.id]); setMovePick(false); }}>删除</TextButton>
               </div>
-              <EntryCard entry={detail} />
+              {hasSheetPreview(detail)
+                ? <SheetPreview key={detail.id} entry={detail} lookup={id => refs.get(id)} />
+                : <EntryCard entry={detail} />}
             </>
           ) : (
             <div className="hb-empty small">

@@ -125,8 +125,20 @@ export async function loadSearchIndex(): Promise<SearchEntry[]> {
   return [...byId.values()];
 }
 
-export function loadRelations(): Promise<{ powerByGrantedBy: Record<string, string[]> }> {
-  return fetchJson("relations.json");
+export async function loadRelations(): Promise<{ powerByGrantedBy: Record<string, string[]> }> {
+  const official = await fetchJson<{ powerByGrantedBy: Record<string, string[]> }>("relations.json");
+  const overrides = new Map(loadUser("power").map(p => [p.id, p]));
+  const powerByGrantedBy: Record<string, string[]> = Object.create(null);
+  // 与 merge 一致，最后一个启用的同 ID 条目胜出。不能修改会话缓存中的官方数组。
+  for (const [key, ids] of Object.entries(official.powerByGrantedBy)) {
+    const kept = ids.filter(id => !overrides.has(id));
+    if (kept.length) powerByGrantedBy[key] = kept;
+  }
+  for (const p of overrides.values()) {
+    const key = typeof p.grantedBy === "string" && p.grantedBy ? p.grantedBy : "(none)";
+    (powerByGrantedBy[key] ??= []).push(p.id);
+  }
+  return { powerByGrantedBy };
 }
 
 export function loadCategory(cat: string): Promise<Entry[]> {

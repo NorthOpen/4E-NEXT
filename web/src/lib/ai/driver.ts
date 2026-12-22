@@ -18,7 +18,8 @@ import {
   type Relations,
 } from "../../sheet/candidates";
 import type { Character } from "../../sheet/character";
-import { BUY_POINTS, buyPointsUsed, parseClassSkills, parseTrainedSkillCount, purchaseAbilities, racialBonus, type PowerSlots } from "../../sheet/character";
+import { BUY_POINTS, buyPointsUsed, parseClassSkills, parseTrainedSkillCount, purchaseAbilities, type PowerSlots } from "../../sheet/character";
+import { raceAdjustments } from "../../sheet/subrace";
 import {
   applyAbilityScores,
   applyClassPick,
@@ -102,6 +103,7 @@ export function candidatesFor(d: Decision, ctx: EngineCtx, char: Character, leve
   if (d.kind === "paragon" || d.kind === "epic") {
     // 与选择器同一套前提判定：明确不满足的剔掉，无法核对的保留（AI 与用户看到同一批）
     const pre = buildPrereqCtx({
+      classFeatureChoices: char.classFeatureChoices,
       level,
       raceId: char.raceId,
       subraceId: char.subraceId,
@@ -325,7 +327,7 @@ export async function buildAll(o: BuildOptions): Promise<{ char: Character; step
           cfg: o.cfg,
           brief: cardBrief(working, { nameOf }),
           current: purchaseAbilities(working),
-          racial: racialBonus(race, working.raceAbility2Choice),
+          racial: raceAdjustments(race, o.ctx.data.races, working).bonus,
           raceName: race?.name ?? "",
           className: cls?.name ?? "",
           level: working.level,

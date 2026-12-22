@@ -7,6 +7,10 @@ import type { Entry, PowerBlock } from "../data/types";
 import { CATEGORY_LABELS } from "../data/labels";
 import { FilledButton, FilledTextField, IconButton, OutlinedButton, Switch, TextButton } from "../components/md";
 import { buildEntry, draftToForm } from "../lib/categorySpecs/entryBuild";
+import SheetPreview, { hasSheetPreview } from "./SheetPreview";
+import { editRitual } from "./ritualEdit";
+import { POWER_REF_CATEGORIES, parseLevelSections } from "../lib/homebrewSchema";
+import ClassWikiFields, { isClassWiki, mergeClassEdit } from "./ClassWikiFields";
 import { specFor } from "../lib/categorySpecs";
 import { parseRaceTraitsJson, parseRaceLoreJson, parseRaceAuxJson, emptyRaceAuxGroup, RACE_LANGUAGES, toggleCommaToken, skillBonusToken, raceTraitNameConflicts, collectRacePowerRefs } from "../lib/categorySpecs/race";
 import type { RaceTraitRow, RaceLoreBlock, RaceAuxGroup, RaceAuxPower } from "../lib/categorySpecs/types";
@@ -1350,7 +1354,6 @@ function CardColorCustomizer({
 }
 
 // 预览「威能引用」懒加载缓存：首次需要时加载一次官方威能表，供 [[威能]] 悬浮解析
-let powerIndexPromise: Promise<Entry[]> | undefined;
 // 物品套装「套装组成」的装备库候选缓存：首次需要时加载一次官方装备表（名称候选）
 let equipmentIndexPromise: Promise<Entry[]> | undefined;
 
@@ -1385,6 +1388,7 @@ export default function EntryEditor({
       __pool: poolId,
     };
   });
+  const originalForm = useRef(form);
   const [err, setErr] = useState("");
   const [tip, setTip] = useState("");
   const [fieldErrs, setFieldErrs] = useState<{ key: string; label: string }[]>([]);
@@ -1460,7 +1464,7 @@ export default function EntryEditor({
   useEffect(() => {
     if (pwrStartedRef.current) return;
     pwrStartedRef.current = true;
-    (powerIndexPromise ??= loadCategory("power")).then((entries) => {
+    loadCategory("power").then((entries) => {
       const m = new Map<string, Entry>();
       for (const e of entries) {
         m.set(e.id, e);
@@ -1468,14 +1472,6 @@ export default function EntryEditor({
         if (e.name) m.set(e.name, e);
         if (e.nameEn) m.set(e.nameEn, e);
       }
-      try {
-        for (const p of loadPools()) for (const e of p.entries ?? []) {
-          if (e.category !== "power") continue;
-          if (e.id) m.set(e.id, e);
-          if (e.name) m.set(e.name, e);
-          if (e.nameEn) m.set(e.nameEn, e);
-        }
-      } catch { /* 私设包读取失败不影响官方索引 */ }
       setPwrState({ m });
     }).catch(() => {});
   }, [form.category]);
@@ -1548,6 +1544,15 @@ export default function EntryEditor({
   function patch(next: Record<string, string>) {
     setForm((prev) => {
       const merged = { ...prev, ...next };
+      if (POWER_REF_CATEGORIES.has(merged.category) && !isClassWiki(merged)) {
+        if ("sourceText" in next && !("levelSections" in next)) {
+          const src = next.sourceText.replace(/^前提条件：\{\{!!prerequisite\}\}\r?\n?/, "");
+          merged.levelSections = JSON.stringify(parseLevelSections(src,{allowPlain:true}));
+        } else if ("levelSections" in next && !("sourceText" in next)) {
+          const result = buildEntry({...merged,sourceText:""},entry?.id,{allowEmpty:true});
+          if (result.ok) merged.sourceText = result.entry.sourceText;
+        }
+      }
       if (isNew) saveDraft(merged);
       return merged;
     });
@@ -1701,15 +1706,46 @@ export default function EntryEditor({
   const isMundaneBase = form.category === "equipment" && form.itemForm === "mundane"
     && ["武器", "护甲", "法器", "盾牌"].includes(form.itemCategory ?? "");
 
+  function editorEntry(values:Record<string,string>, id:string, preview=false) {
+    const wiki = isClassWiki(values);
+    const levels = POWER_REF_CATEGORIES.has(values.category);
+    const initial = originalForm.current;
+    const same = entry && entry.category === values.category;
+    const raw = levels && (wiki || !!values.sourceText || (same && values.levelSections === initial.levelSections));
+    const r = buildEntry(raw ? {...values,levelSections:"",bodyFormat:wiki?"wiki":values.bodyFormat} : values,id,{allowEmpty:preview});
+    if (!r.ok) return r;
+    if (!same) return values.category==="ritual" ? {...r,entry:editRitual(undefined,r.entry,initial,form)} : r;
+    if (wiki) return {...r,entry:mergeClassEdit(entry,r.entry,initial,form)};
+    const changed = Object.keys(form).filter(k=>!k.startsWith("__") && form[k]!==initial[k]);
+    // 元数据变动无需重新序列化正文、HTML 或嵌套字段。
+    if (changed.every(k=>["name","nameEn","tags","source","cardColor","cardIcon"].includes(k))) {
+      const updated = {...entry};
+      for (const k of changed) {
+        const value = (r.entry as Record<string,unknown>)[k];
+        if (value === undefined) delete (updated as Record<string,unknown>)[k];
+        else (updated as Record<string,unknown>)[k] = value;
+      }
+      return {...r,entry:updated};
+    }
+    if (values.category==="ritual") return {...r,entry:editRitual(entry,r.entry,initial,form)};
+    return r;
+  }
+
   const previewEntry = useMemo(() => {
     if (!form.category) return null;
     const fused = { ...blank(form.category), ...form, category: form.category };
-    const r = buildEntry(fused, entry?.id ?? "preview", { allowEmpty: true });
-    return r.ok ? r.entry : null;
+    const r = editorEntry(fused,entry?.id ?? "preview",true);
+    if (!r.ok) return null;
+    return r.entry;
   }, [form, entry]);
 
   function save(keepCreating: boolean) {
     // 字段校验：清空旧错误，收集缺失的必填字段（去重），顶部红条列出并可点击定位
+    // 导入的 Wiki/HTML 可能比结构化表单丰富，未编辑时不要重新生成正文。
+    if (entry && !isNew && form === originalForm.current) {
+      onSaved(entry, { done: true });
+      return;
+    }
     const miss: { key: string; label: string }[] = [];
     const seen = new Set<string>();
     const pushMiss = (mm: { key: string; label: string }) => {
@@ -1748,7 +1784,7 @@ export default function EntryEditor({
     }
 
     const targetId = isNew ? uniqueEntryId((form.name ?? "").trim()) : entry.id;
-    const r = buildEntry(form, targetId);
+    const r = editorEntry(form,targetId);
     if (!r.ok) {
       setErr(r.error);
       setFieldErrs([]);
@@ -2083,11 +2119,21 @@ export default function EntryEditor({
     }
     // 威能引用类「等级特性小节」：结构化编辑（始于 form.levelSections 的 JSON）
     if (f.key === "levelSections") {
+      if (isClassWiki(form)) return <ClassWikiFields key={f.key} text={form.sourceText ?? ""}
+        change={sourceText=>patch({sourceText,bodyFormat:"wiki",levelSections:""})} />;
+      const startWiki = () => patch({bodyFormat:"wiki",levelSections:"",sourceText:[
+        '@@.classTrait', '"""', "''关键属性：''", "''防具擅长：''", "''武器擅长：''", "''法器：''",
+        "''防御加值：''", "''起始HP：''", "''每级增加HP：''", "''每日回复力：''", "''受训技能：''", "''职业技能：''", '"""', '@@',
+        '@@.indent', '', '@@', '<div class="sidebar">', '!!! 职业简介', '@@.indent',
+        "''角色特性：''", "''信仰：''", "''种族：''", '@@', '</div>',
+        '! 职业特性', '!! 特性名称', '@@.indent', '', '@@',
+      ].join("\n")});
       const labelFor = (s: LevelFeatureSection) =>
         [s.level, s.title].filter(Boolean).join("：") || "（无标题小节）";
       return (
         <div key={f.key} className="hb-field hb-field-full" data-ed-field={f.key}>
           <span className="hb-label">{f.label}</span>
+          {form.category==="class" && !form.sourceText && !val && <button type="button" className="mode-chip" onClick={startWiki}>使用职业 Wiki 模板</button>}
           <LevelSectionsEditor value={val} onChange={(j) => set("levelSections", j)} titleLabel={labelFor} category={form.category} />
         </div>
       );
@@ -2163,6 +2209,14 @@ export default function EntryEditor({
       );
     }
     if (f.key === "sourceText") {
+      if (isClassWiki(form)) return (
+        <div key={f.key} className="hb-field hb-body-field hb-field-full" data-ed-field={f.key}>
+          <span className="hb-label">职业 Wiki 原文</span>
+          <textarea ref={bodyRef} className="hb-textarea hb-body-textarea" rows={16} value={val}
+            onChange={e=>patch({sourceText:e.target.value,levelSections:"",bodyFormat:"wiki"})}/>
+          <span className="hint">原文与上方字段同步。修改已有特性标题可能影响角色已保存的分支选择。</span>
+        </div>
+      );
       return (
         <div key={f.key} className="hb-field hb-body-field hb-field-full" data-ed-field={f.key}>
           <span className="hb-label">正文</span>
@@ -2558,7 +2612,7 @@ export default function EntryEditor({
         </div>
       )}
       {tip && <div className="hb-tip">{tip}</div>}
-      {isLegacyWiki && (
+      {isLegacyWiki && !isClassWiki(form) && (
         <div className="hb-legacy">
           <span className="material-symbols-outlined">history</span>
           <span>这条内容是早期版本的 wikitext 正文，仍按原样渲染。</span>
@@ -2771,6 +2825,7 @@ export default function EntryEditor({
             (() => {
               // 预览卡统一走类别 spec 分发：已实现类别用专属预览（威能/装备/专长/种族），
               // 未登记类别走 genericSpec → GenericCard。
+              if (hasSheetPreview(previewEntry)) return <SheetPreview key={previewEntry.id+previewEntry.category} entry={previewEntry} lookup={lookup}/>;
               const Preview = specFor(previewEntry.category).Preview;
               return (
                 <>

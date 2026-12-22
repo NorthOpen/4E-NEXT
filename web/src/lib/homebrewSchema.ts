@@ -1613,7 +1613,7 @@ export interface CreatureBlock {
   /** 双栏数据行：每行 = 左标签 + 左值 + 右标签 + 右值（左右可空） */
   rows: { leftLabel: string; leftValue: string; rightLabel: string; rightValue: string }[];
   /** 行动/特质/灵气段 */
-  actions: { name: string; freq: string; action: string; qualifier: string; description: string }[];
+  actions: { group?: string; name: string; freq: string; action: string; qualifier: string; description: string }[];
 }
 // 生物「角色」常见取值（官方 205 条统计常见）
 export const CREATURE_ROLES = ["标准", "精英", "独一", "下属", "召唤生物"];
@@ -1667,7 +1667,7 @@ function parseCreatureActionHead(head: string): { name: string; freq: string; ac
 }
 /** 提取 <div class=creature>…</div> 的内层 HTML：按 <div>/</div> 配对计数定位闭合标签，
  *  避免遇到首个内部 </div>（如头部 bg-title 行）就截断。找不到返回 null。 */
-function extractCreatureInner(html: string): string | null {
+export function extractCreatureInner(html: string): string | null {
   const open = html.search(/<div class="?creature"?>/i);
   if (open < 0) return null;
   let depth = 0;
@@ -1677,7 +1677,7 @@ function extractCreatureInner(html: string): string | null {
   while ((m = re.exec(html))) {
     if (m[0][1] === "/") depth--;
     else depth++;
-    if (depth === 0) return html.slice(open, m.index);
+    if (depth === 0) return html.slice(open, re.lastIndex);
   }
   return null;
 }
@@ -1722,11 +1722,14 @@ export function parseCreatureBlock(html?: string): CreatureBlock | null {
   // 行动/特质段（bg-power 段头 + description 描述）
   const segRe = /<div class="?bold bg-power"?>([\s\S]*?)<\/div>\s*<div class="?description"?>([\s\S]*?)<\/div>/gi;
   let seg: RegExpExecArray | null;
+  let previousEnd = 0;
   while ((seg = segRe.exec(inner))) {
+    const group = inner.slice(previousEnd, seg.index).match(/<div class="?bold font-size-h4 bg-category"?>(.*?)<\/div>/i)?.[1];
+    previousEnd = segRe.lastIndex;
     if (!seg[1]) continue;
     const head2 = htmlToPlain(seg[1]).trim();
-    const desc = htmlToPlain(seg[2] ?? "").replace(/<br\s*\/?>/gi, "\n").trim();
-    block.actions.push({ ...parseCreatureActionHead(head2), description: desc });
+    const desc = htmlToPlain((seg[2] ?? "").replace(/<br\s*\/?>/gi, "\n")).trim();
+    block.actions.push({ group: group && htmlToPlain(group), ...parseCreatureActionHead(head2), description: desc });
   }
   const valid = block.name || block.role || block.rows.length || block.actions.length;
   return valid ? block : null;
@@ -1752,6 +1755,7 @@ export function parseCreatureBlockJson(json?: string): CreatureBlock | null {
             name: String(a?.name ?? ""), freq: String(a?.freq ?? ""),
             action: String(a?.action ?? ""), qualifier: String(a?.qualifier ?? ""),
             description: String(a?.description ?? ""),
+            group: a?.group ? String(a.group) : undefined,
           }))
         : [],
     };
@@ -1785,7 +1789,8 @@ export function serializeCreatureBlock(b: CreatureBlock): string {
         ? [a.name, a.freq ? `✦${a.freq}${q}` : ""].filter(Boolean).join("")
         : [(a.action || a.name ? `${a.action || ""}${a.name ? `（${a.name}）` : ""}` : ""), a.freq ? `✦${a.freq}${q}` : ""].filter(Boolean).join("");
       const desc = a.description.replace(/\n+/g, "<br>");
-      return `<div class="bold bg-power">${icon}${esc(inner)}</div><div class=description>${desc}</div>`;
+      const header = a.group ? '<div class="bold font-size-h4 bg-category">' + esc(a.group) + '</div>\n' : "";
+      return header + `<div class="bold bg-power">${icon}${esc(inner)}</div><div class=description>${desc}</div>`;
     });
   const inner = [nameRow, subRow, ...rows, ...actions].filter(Boolean).join("\n");
   return inner ? `<div class=creature>\n${inner}\n</div>` : "";

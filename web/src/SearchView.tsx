@@ -1,9 +1,12 @@
+import { useIncremental } from "./lib/incremental";
+import { BookFilter, BookSearch } from "./components/BookControls";
 import { useEffect, useMemo, useState } from "react";
-import { FilledTextField, FilledTonalButton } from "./components/md";
+import { List, ListItem, FilledTonalButton } from "./components/md";
 import { loadSearchIndex, loadCategory } from "./data/loaders";
 import type { SearchEntry, Entry } from "./data/types";
 import { CATEGORY_LABELS } from "./data/labels";
 import { loadMonsters, type MonsterBlock } from "./data/monsters";
+import SheetDialog from "./components/SheetDialog";
 import EntryCard from "./sheet/EntryCard";
 import MonsterCard from "./components/MonsterCard";
 import { addMonster } from "./data/encounter";
@@ -47,12 +50,14 @@ function monsterToEntry(m: MonsterBlock): Entry {
   };
 }
 
-export default function SearchView() {
+export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
   // 主持模式只在桌面开放（App 在手机端会把 appMode 退回玩家），遭遇面板也就只在桌面存在。
   // 手机上这个按钮点了只会显示「已加入遭遇 ✓」，而那只怪物永远看不到 —— 干脆不显示。
   const isMobile = useIsMobile();
-  const [cat, setCat] = useState<string>("race");
-  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState<string>(sharedQuery === undefined ? "race" : "all");
+  const [localQuery, setQuery] = useState("");
+  const query = sharedQuery ?? localQuery;
+  const [failed, setFailed] = useState(false);
   const [detail, setDetail] = useState<Entry | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [index, setIndex] = useState<SearchEntry[]>([]);
@@ -69,10 +74,20 @@ export default function SearchView() {
     setDetail(null);
     setJustAdded("");
     setLoading(true);
+    setFailed(false);
+    setEntries([]);
     const done = () => { if (alive) setLoading(false); };
     if (cat === "all") {
       setEntries([]);
-      void loadSearchIndex().then(setIndex).catch(console.error).finally(done);
+      void Promise.allSettled([loadSearchIndex(), loadMonsters()]).then(([items, monsters]) => {
+        if (!alive) return;
+        if (items.status === "fulfilled") setIndex(items.value);
+        if (monsters.status === "fulfilled") {
+          setBlocks(new Map(monsters.value.map(m => [m.id, m])));
+          setEntries(monsters.value.map(monsterToEntry));
+        }
+        setFailed(items.status === "rejected" || monsters.status === "rejected");
+      }).finally(done);
     } else if (cat === MONSTER_CAT) {
       // 与主持页共用同一份缓存（data/monsters.ts 里做了单例），来回切不会重复下载
       setIndex([]);
@@ -82,11 +97,11 @@ export default function SearchView() {
           setBlocks(new Map(list.map((m) => [m.id, m])));
           setEntries(list.map(monsterToEntry));
         })
-        .catch(console.error)
+        .catch(() => { if (alive) setFailed(true); })
         .finally(done);
     } else {
       setIndex([]);
-      void loadCategory(cat).then((list) => { if (alive) setEntries(list); }).catch(console.error).finally(done);
+      void loadCategory(cat).then((list) => { if (alive) setEntries(list); }).catch(() => { if (alive) setFailed(true); }).finally(done);
     }
     return () => { alive = false; };
   }, [cat]);
@@ -95,7 +110,10 @@ export default function SearchView() {
     const q = query.trim().toLowerCase();
     if (cat === "all") {
       if (!q) return [];
-      return index.filter((e) => e.text.toLowerCase().includes(q)).slice(0, 80);
+      return [
+        ...entries.filter(e => [e.name, e.nameEn, ...e.tags].join(" ").toLowerCase().includes(q)),
+        ...index.filter(e => e.text.toLowerCase().includes(q)),
+      ].sort((a,b) => Number(b.name === q) - Number(a.name === q));
     }
     if (!q) return entries;
     return entries.filter((e) => (e.name + " " + (e.nameEn ?? "") + " " + e.tags.join(" ") + " " + (e.source ?? "")).toLowerCase().includes(q));
@@ -103,7 +121,7 @@ export default function SearchView() {
 
   async function open(e: Entry | SearchEntry) {
     try {
-      if (cat === "all") {
+      if (cat === "all" && !("sourceText" in e)) {
         const list = await loadCategory(e.category);
         setDetail(list.find((x) => x.id === e.id) ?? null);
       } else {
@@ -116,23 +134,23 @@ export default function SearchView() {
 
   const catLabel = cat === MONSTER_CAT ? "怪物" : (CATEGORY_LABELS[cat] ?? cat);
 
-  return (
+  const monster = cat === MONSTER_CAT || (cat === "all" && detail && blocks.has(detail.id));
+  const { visible, sentinelRef, done } = useIncremental<Entry | SearchEntry>(results);
+  const renderList = () => (
     <div className="search-view">
-      <div className="search-row">
-        <FilledTextField value={query} label={cat === "all" ? "全局搜索（名称/关键词/出处）" : "搜索" + catLabel} onInput={(e) => setQuery((e.target as any).value ?? "")} />
-      </div>
-      <div className="cat-chips">
-        {CAT_CHIPS.map((k) => (
-          <button key={k} type="button" className={cat === k ? "chip active" : "chip"} onClick={() => setCat(k)}>{chipLabel(k)}</button>
-        ))}
-        <button type="button" className={cat === "all" ? "chip active" : "chip"} onClick={() => setCat("all")}>全部 · 全局搜索</button>
-      </div>
+      {sharedQuery === undefined && <>
+      <BookSearch value={query} change={setQuery} label={cat === "all" ? "搜索全部玩家资源" : "搜索" + catLabel} />
+      <BookFilter label="资源分类" options={[...CAT_CHIPS.map(chipLabel), "全部分类"]}
+        selected={cat === "all" ? CAT_CHIPS.length : CAT_CHIPS.indexOf(cat)}
+        change={i => setCat(CAT_CHIPS[i] ?? "all")} />
+      </>}
+      {failed && <p role="alert">部分资料加载失败，请重新打开目录。</p>}
       <div className="meta">
         {cat === "all"
-          ? (query ? "结果 " + results.length + " 条（全局）" : "输入关键词开始全局搜索（索引共 " + index.length + " 条）")
+          ? (loading ? "正在载入资料…" : query ? "结果 " + results.length + " 条" : "输入关键词开始搜索")
           : catLabel + " 共 " + entries.length + " 条" + (query ? " · 匹配 " + results.length : "")}
       </div>
-      <div className="split">
+      <div className={sharedQuery === undefined ? "split" : "book-matches"}>
         <div className="result-list">
           {!loading && results.length === 0 && (
             <div className="empty-hint">
@@ -144,13 +162,22 @@ export default function SearchView() {
               </span>
             </div>
           )}
-          {results.map((r) => (
-            <button key={r.id} type="button" className="result-item" onClick={() => open(r)}>
+          <List className="book-resource-list">
+          {visible.map((r) => (
+            <ListItem key={r.id} type="button" aria-current={detail?.id === r.id ? "true" : undefined} onClick={() => open(r)}>
               <span className="result-name">{r.name}{r.nameEn ? " " + r.nameEn : ""}</span>
-              <span className="result-cat">{(CATEGORY_LABELS[r.category] ?? r.category)}{r.source ? " · " + r.source : ""}</span>
-            </button>
+              <span slot="supporting-text">{(CATEGORY_LABELS[r.category] ?? r.category)}{r.source ? " · " + r.source : ""}</span>
+            </ListItem>
           ))}
+          </List>
+          <div ref={sentinelRef} aria-hidden="true" />
+          {!done && <span className="meta">正在加载更多…</span>}
         </div>
+        {sharedQuery === undefined && panel}
+      </div>
+    </div>
+  );
+  const panel = (
         <div className={"entry-detail" + (detail ? "" : " is-empty")}>
           {/* 空态：详情面板在没有选中词条时是一块大空框，补一句「从列表选」比纯底色清楚。
               手机端单列时这块会一直垫在列表下面（见 styles.mobile.css 的 .entry-detail.is-empty），
@@ -164,7 +191,7 @@ export default function SearchView() {
           {/* 怪物数据本身就是一张完整卡片，直接用 MonsterCard，不再套 GenericCard 外壳。
               详情上方给一个「加入遭遇」：检索与筛选在词条页做，选中后一步落到主持模式的遭遇面板。
               只在桌面显示 —— 见组件顶部 isMobile 的说明。 */}
-          {detail && cat === MONSTER_CAT && !isMobile && (
+          {detail && monster && !isMobile && (
             <div className="detail-actions">
               <FilledTonalButton
                 disabled={!blocks.has(detail.id)}
@@ -180,11 +207,15 @@ export default function SearchView() {
               </FilledTonalButton>
             </div>
           )}
-          {detail && (cat === MONSTER_CAT
+          {detail && (monster
             ? <MonsterCard text={detail.sourceText} />
             : <EntryCard entry={detail} />)}
         </div>
-      </div>
-    </div>
   );
+  return <>
+    {renderList()}
+    {sharedQuery !== undefined && detail && (
+      <SheetDialog open xwide headline={detail.name} onClose={() => setDetail(null)}>{panel}</SheetDialog>
+    )}
+  </>;
 }

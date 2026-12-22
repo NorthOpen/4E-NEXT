@@ -5,12 +5,13 @@ import { FilledTextField, FilledSelect, SelectOption, TextButton, IconButton, Fi
 import { loadCategory, loadRelations } from "../data/loaders";
 import type { Entry } from "../data/types";
 import { FreeMarkToggle } from "./FreeMarkToggle";
-import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, parseRaceAbilities, racialBonus, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry, applyCharacterLevel, purchaseAbilities, syncAbilityScores } from "./character";
+import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry, applyCharacterLevel, purchaseAbilities, syncAbilityScores } from "./character";
 import { uid } from "../lib/storage";
 import { LEVELS, levelFromXp, xpForLevel, clampAbilityScore, clampLevel, deriveAbilityScores, growthSummary, type AbilityGrowth } from "./leveling";
 import { powerSlotLevels, paragonPowerIds } from "./candidates";
 import { applyParagonPick, syncParagonPowers, forgetParagonGrant } from "./transitions";
 import { buildPrereqCtx, checkPrereq } from "./prereq";
+import { raceAdjustments } from "./subrace";
 import { featGrantedPowers, featGrantedPowerSlot, featReplacementInfo } from "./featEffects";
 import PowerSlotPicker from "./PowerSlotPicker";
 import FeatSlotPicker from "./FeatSlotPicker";
@@ -2843,7 +2844,33 @@ function mageMaMaster(optA: MageSchool | undefined, optB: MageSchool | undefined
 }
 
 // 单个职业的能力块（classTrait + 职业特性以条目展示 / 简略擅长行）
-function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, classes, magicSchools, panelIds, onAddPowers, onTrackClassPowers, onRemovePowers, onTrackClassFeats, onRemoveFeats, onTrackClassRituals, onRemoveClassRituals, featureOnly, domains }: {
+// 只补充职业详细视图。特性判定和自动授予继续读取原始正文。
+function classDisplaySections(src: string) {
+  const marked = src.replace(/<div>(?=\s*!!![ \t])/g, '<div class="sidebar">');
+  const lore = splitClassLore(marked);
+  const flavor = src.match(/^\s*\/\/([^\n]+?)\/\/\s*(?=@@\.classTrait)/)?.[1];
+  const extra: FeatureSection[] = [];
+  const start = marked.match(/^! [^\n]*职业特性[^\n]*\n/m);
+  if (start && start.index !== undefined) {
+    const rest = marked.slice(start.index + start[0].length);
+    // 旧版转换包把独立说明接在最后一个选择型特性后面。
+    const last = rest.split(/^! /m)[0].split(/^!! /m).pop() ?? "";
+    if (parseClassFeatureOptions(last).selectable) {
+      const rule = last.match(/^---\s*<div class="sidebar">\s*!!![ \t]+([^\n]+)\n([\s\S]*?)<\/div>\s*(?:---)?\s*$/m);
+      if (rule) extra.push({ title:rule[1].trim(), body:prose(rule[2]) });
+    }
+    for (const block of rest.split(/^! /m).slice(1)) {
+      const [title,...lines] = block.split("\n");
+      const body = lines.join("\n").replace(/<div class="sidebar">[\s\S]*?<\/div>/g,"")
+        .replace(/^(?:---+|@@(?:\.\w+)?)\s*$/gm,"").trim();
+      if (body && title.trim() && !/^!! /m.test(body) && !/<\/?\$/.test(body))
+        extra.push({ title:title.trim(), body });
+    }
+  }
+  return {lore,flavor,extra};
+}
+
+export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, classes, magicSchools, panelIds, onAddPowers, onTrackClassPowers, onRemovePowers, onTrackClassFeats, onRemoveFeats, onTrackClassRituals, onRemoveClassRituals, featureOnly, domains }: {
   entry: Entry;
   detail: boolean;
   level: number;
@@ -2896,7 +2923,7 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
   const trait = classTraitHtml(classSrc);
   const features = classFeaturesHtml(classSrc);
   const summary = classSummary(classSrc);
-  const classLore = useMemo(() => splitClassLore(classSrc), [classSrc]);
+  const {lore:classLore,flavor,extra} = useMemo(() => classDisplaySections(classSrc), [classSrc]);
   // 黑暗卫士：支配 / 暴怒 败德二选一（具体效果在败德条目中，选中后用其填充占位特性）
   const vice = useMemo(() => blackguardVices(entry, lookup), [entry, lookup]);
   const viceKey = vice ? entry.id + "::败德" : undefined;
@@ -3526,8 +3553,9 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
 
   if (detail) {
     return (
-      <div className="class-detail">
-        <div className="pf-entry-title">{cleanDisplayName(entry.name)}</div>
+      <div className="class-detail class-ability-detail">
+        <div className="pf-entry-title">{cleanDisplayName(entry.name)} {entry.nameEn}</div>
+        {!featureOnly && flavor && <em><WikiBody body={flavor} fields={entry.fields} lookup={lookup}/></em>}
         {trait && !featureOnly && <div className="class-trait" dangerouslySetInnerHTML={safeHtml(wikiToHtml(splitTraitLabels(trait), entry.fields).replace(/\n{2,}/g, "\n").replace(/\n/g, "<br/>"))} />}
         {!featureOnly && classLore.length > 0 && (
           <div className="race-lore cls-lore">
@@ -3715,8 +3743,8 @@ function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, cl
                 </>
               </FeatureFold>
             ))}
-            {sidebarRules.map((s) => (
-              <details className="beast-sub" key={s.title}>
+            {[...sidebarRules,...extra].map((s,i) => (
+              <details className="beast-sub" key={s.title+i}>
                 <summary>{featTitle(s.title).trim()}</summary>
                 {s.body && <div className="beast-sub-body"><div className="pf-body"><WikiBody body={prose(s.body)} fields={entry.fields} lookup={lookup} indent /></div></div>}
               </details>
@@ -5492,6 +5520,7 @@ export default function CharacterSheet({
   const prereqCtx = useMemo(
     () =>
       buildPrereqCtx({
+        classFeatureChoices: char.classFeatureChoices,
         level: char.level,
         raceId: char.raceId,
         subraceId: char.subraceId,
@@ -5501,7 +5530,7 @@ export default function CharacterSheet({
         classes,
         feats,
       }),
-    [char.level, char.raceId, char.subraceId, char.classId, char.classId2, char.hybrid, char.featSlots, races, classes, feats],
+    [char.level, char.raceId, char.subraceId, char.classId, char.classId2, char.hybrid, char.featSlots, char.classFeatureChoices, races, classes, feats],
   );
   // 已选典范的前提是否仍然满足（换职业/删兼职专长/换种族后可能失效，只提示不自动删）
   const paragonPrereqVerdict = useMemo(
@@ -5554,8 +5583,9 @@ export default function CharacterSheet({
     }
     return out;
   }, [classEntry, classEntry2, char.hybridDefenseChoices]);
-  const raceInfo = useMemo(() => parseRaceAbilities(raceEntry), [raceEntry]);
-  const bonus = useMemo(() => racialBonus(raceEntry, char.raceAbility2Choice), [raceEntry, char.raceAbility2Choice]);
+  const adjustments = useMemo(() => raceAdjustments(raceEntry, races, char),
+    [raceEntry, races, char.subraceId, char.subraceBenefits, char.raceAbility2Choice]);
+  const { abilities: raceInfo, bonus, choice: raceChosen } = adjustments;
   const effectiveAbilities = useMemo(() => applyAbilityBonus(char.abilities, bonus), [char.abilities, bonus]);
   const raceDefs = useMemo(() => parseRaceDefenses(raceEntry?.sourceText ?? ""), [raceEntry]);
   const featMap = useMemo(() => new Map(feats.map((f) => [f.id, f])), [feats]);
@@ -5999,7 +6029,6 @@ export default function CharacterSheet({
     ? [...(raceInfo.one ? [raceInfo.one] : []), ...(raceInfo.two.length === 1 ? raceInfo.two : [])]
     : [];
   const racePickOptions = raceInfo && raceInfo.two.length > 1 ? raceInfo.two : [];
-  const raceChosen = char.raceAbility2Choice ?? raceInfo?.two[0];
   // 技能详情弹窗的构成数据（与技能面板 total 计算口径一致）
   const skillDetailBlocks = useMemo(
     () => SKILL_TABLE.map((s) => {
@@ -6284,12 +6313,11 @@ export default function CharacterSheet({
         slots[cat] = arr;
         used.add(pw.id);
       }
-      const { skills } = raceEntry ? parseRaceAutofill(raceEntry.sourceText) : { skills: {} as Record<string, number> };
+      const skills = adjustments.skills ?? parseRaceAutofill(raceEntry?.sourceText ?? "").skills;
       const sm = { ...p.skillMods };
       for (const s of SKILL_TABLE) {
         const cur = sm[s.name] ?? { race: 0, other: 0, armor: 0 };
-        cur.race = skills[s.name] ?? 0;
-        sm[s.name] = cur;
+        sm[s.name] = { ...cur, race: skills[s.name] ?? 0 };
       }
       const keepManual = raceChanged ? [] : oldManual;
       // 注意：语言不在这里重填。这段逻辑会在数据回填（raceEntry 从无到有）、亚种增益变化等
@@ -7113,7 +7141,7 @@ export default function CharacterSheet({
                       {racePickOptions.map((k) => (
                         <MenuItem key={k} onClick={() => { setChar({ ...char, raceAbility2Choice: k }); setRaceChoiceOpen(false); }}>
                           <span slot="headline">{ABILITY_LABELS[k].zh} +2</span>
-                          {(char.raceAbility2Choice ?? racePickOptions[0]) === k && (
+                          {raceChosen === k && (
                             <span slot="trailing-supporting-text" className="material-symbols-outlined attr-menu-check" aria-hidden="true">check</span>
                           )}
                         </MenuItem>
@@ -7513,6 +7541,26 @@ export default function CharacterSheet({
               {raceTraits.length > 0 && (
                 <div className="race-trait">
                   {(raceDetail ? raceTraits : compactRaceTraits).map((t, i) => {
+                    const opt = adjustments.options.get(t.name);
+                    if (opt) {
+                      const label = opt.title === t.name ? subraceName + t.name : opt.title;
+                      return <div key={i} className="race-trait-line sr-replaceable">
+                        <div className="race-trait-row">
+                        <div className="race-trait-opts">
+                          {[false,true].map(on => <button key={String(on)} type="button"
+                            className={on === opt.active ? "sr-tag active" : "sr-tag"}
+                            aria-pressed={on === opt.active}
+                            onClick={() => setChar(p=>({...p,subraceBenefits:{...p.subraceBenefits,[opt.title]:on}}))}>
+                            <span className="material-symbols-outlined sr-ic">swap_horiz</span>
+                            {on ? label : "标准"+t.name}
+                          </button>)}
+                        </div>
+                          <div className="race-trait-content">
+                            <WikiBody body={"''"+t.name+"：''"+(opt.active ? opt.value : t.body)} fields={raceEntry.fields} lookup={wikiLookup}/>
+                          </div>
+                        </div>
+                      </div>;
+                    }
                     // 元素裔「元素显能」：13 选 1 单选互斥（合并渲染：引言 + 按钮组 + 选中之魂正文；各选项不单独展示）
                     if (hasGenasiSouls && (t.name === "元素显能" || GENASI_SOULS.includes(t.name))) {
                       if (GENASI_SOULS.includes(t.name)) return null; // 各元素之魂并入「元素显能」组
@@ -8927,6 +8975,7 @@ return (
       )}
       {slotPicker?.kind === "feat" && (
         <FeatSlotPicker
+          prereq={prereqCtx}
           entries={feats}
           allRaces={races}
           allClasses={classes}

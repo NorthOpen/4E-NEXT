@@ -2,7 +2,7 @@
 
 面向 D&D 4E 中文社区，基于4e Wiki 数据的网页端车卡器。
 
-使用完全的 **Google Material Design** 设计风格开发。
+使用 **Google Material Design** 设计风格开发。
 
 ## 快速开始
 
@@ -42,10 +42,8 @@
 
 以下为配置范例：
 
-1. 在服务端放行跨域（**仅网页版需要**；桌面版由主进程直接请求，不受跨域限制）。
-   以 Nextcloud 为例，较新版本可在 `config.php` 中配置允许的域
-   （见 Nextcloud 文档中 DAV 的 CORS 相关配置）；群晖、Cloudreve 等请在各自的 Web 服务器配置里放行
-   `GET` / `PUT` / `MKCOL` / `PROPFIND` 方法与 `Authorization`、`Content-Type`、`If-Match` 请求头。
+1. 在服务端放行跨域。
+   可在 `config.php` 中配置允许的域或在 Web 服务器配置里放行`GET` / `PUT` / `MKCOL` / `PROPFIND` 方法与 `Authorization`、`Content-Type`、`If-Match` 请求头。
 
 2. 准备应用专用密码。
    > 注意：不要填写webdav服务端的账号与登录密码，建议为本项服务单独创建相应内容。
@@ -60,7 +58,7 @@
 
 <a href="LICENSE"><img src="https://img.shields.io/badge/License-MPL 2.0-green.svg?style=flat-square" alt="License: MPL 2.0"/></a>
 
-4E NEXT遵循Mozilla Public License Version 2.0，条款与效力请参阅LICENSE文件。
+4E NEXT遵循Mozilla Public License Version 2.0开源，条款与效力请参阅LICENSE文件。
 
 ## 致谢
 

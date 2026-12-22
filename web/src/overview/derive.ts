@@ -3,6 +3,7 @@
 // 因此两页显示的数字始终同步，速览页只做「读取 + 消耗记录」，不重复维护第二套数据。
 import { useEffect, useMemo, useState } from "react";
 import { loadCategory } from "../data/loaders";
+import { raceAdjustments } from "../sheet/subrace";
 import type { Entry } from "../data/types";
 import {
   applyAbilityBonus,
@@ -12,7 +13,6 @@ import {
   isHeavyArmor,
   resolveClassStats,
   parseRaceDefenses,
-  racialBonus,
   parseBuiltinTrainedSkills,
   customSum,
   ABILITY_LABELS,
@@ -195,7 +195,8 @@ export function deriveGlance(char: Character, src: GlanceSource): GlanceData {
   const classEntry2 = char.hybrid ? classes.find((c) => c.id === char.classId2) : undefined;
 
   // 属性：基础值 + 种族加值（与人物页 effectiveAbilities 同口径）
-  const abilities = applyAbilityBonus(char.abilities, racialBonus(raceEntry, char.raceAbility2Choice));
+  const adjustments = raceAdjustments(raceEntry, races, char);
+  const abilities = applyAbilityBonus(char.abilities, adjustments.bonus);
   // 职业数据：混职时两个职业的生命/回复力/防御加值相加（与人物页一致，共用 resolveClassStats）；
   // 混职吸血鬼的回复力固定 2 次、「+1强韧或意志」按角色所选防御计入
   const cls: ClassStats | undefined = classEntry ? resolveClassStats(char, classEntry, classEntry2) : undefined;
@@ -334,7 +335,7 @@ export function deriveGlance(char: Character, src: GlanceSource): GlanceData {
         stats.halfLevel +
         (trained ? 5 : 0) +
         (skillVersatile && !trained ? 1 : 0) +
-        sm.race +
+        (adjustments.skills ? adjustments.skills[s.name] ?? 0 : sm.race) +
         customSum(char.customBonuses.skill[s.name]) -
         (ARMOR_PENALTY_SKILLS.has(s.name) ? armorPen : 0),
     };

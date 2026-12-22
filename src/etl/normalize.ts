@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { readJsonl, writeJson, writeJsonl } from "../lib/io.js";
 import { RAW_FILE, CATEGORIES_DIR, CANONICAL_DIR } from "../lib/paths.js";
 import type { RawTiddler } from "../schema/raw.js";
+import { additionalRituals } from "./openGrave.js";
 import { CanonicalEntrySchema, type CanonicalEntry } from "../schema/canonical.js";
 import { classifyOne, type Category } from "./classify.js";
 import { extractTransclusions, extractLinks, extractMacros, extractHeadings } from "../lib/wikitext.js";
@@ -275,6 +276,7 @@ function loadPrevState(): Map<string, Map<string, CanonicalEntry>> {
 
 export function runNormalize(): Record<string, number> {
   const tiddlers = readJsonl<RawTiddler>(RAW_FILE);
+  tiddlers.push(...additionalRituals(tiddlers));
   const prev = loadPrevState();
   const initial = prev.size === 0; // 无既有 canonical 状态 → 首次同步
 

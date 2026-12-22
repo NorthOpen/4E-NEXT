@@ -122,6 +122,10 @@ export function validateEntry(e: unknown): string[] {
   if (typeof o.name !== "string" || !o.name.trim()) errors.push("缺少 name");
   if (typeof o.category !== "string" || !o.category.trim()) errors.push("缺少 category");
   if (!Array.isArray(o.tags)) errors.push("tags 不是数组");
+  if (o.grantedBy !== undefined && typeof o.grantedBy !== "string") errors.push("grantedBy 不是字符串");
+  const wiki = o.wiki as Partial<Entry["wiki"]> | undefined;
+  if (wiki?.links !== undefined && (!Array.isArray(wiki.links) || wiki.links.some(l => typeof l?.target !== "string"))) errors.push("wiki.links 格式错误");
+  if (wiki?.transclusions !== undefined && (!Array.isArray(wiki.transclusions) || wiki.transclusions.some(t => typeof t !== "string"))) errors.push("wiki.transclusions 格式错误");
   if (o.sourceText !== undefined && typeof o.sourceText !== "string") errors.push("sourceText 不是字符串");
   // details / flavorText 是直接进 dangerouslySetInnerHTML 的字段：类型不对会让卡片渲染出乱码或整条崩掉。
   // （内容本身的执行风险由 lib/sanitize.ts 在注入 DOM 那一刻统一拦掉，这里只管形状。）
@@ -146,7 +150,7 @@ const LINK_RE = /\[\[([^\]|]+)\|?[^\]]*\]\]/g;
 export function extractLinkTargets(e: Entry): string[] {
   const targets = new Set<string>();
   const feed = (s: string | undefined) => {
-    if (!s) return;
+    if (typeof s !== "string") return;
     for (const m of s.matchAll(LINK_RE)) targets.add(m[1].trim());
   };
   feed(e.sourceText);
@@ -178,6 +182,7 @@ export interface ImportIssue {
 }
 
 export interface ImportResult {
+  warnings: ImportIssue[];
   accepted: Entry[];
   rejected: ImportIssue[];
   conflicts: { sourceId: string; resolvedId: string; action: "copy" | "override" | "keep" }[];
@@ -199,12 +204,19 @@ export async function validateImport(
   for (const s of official) known.add(s.id);
   for (const e of existingUser) known.add(e.id);
 
-  const result: ImportResult = { accepted: [], rejected: [], conflicts: [] };
+  const result: ImportResult = { accepted: [], rejected: [], conflicts: [], warnings: [] };
+  const enabled = new Set(official.map(s => s.id));
+  const incoming = new Set(entries.map(e => e?.id));
+  const reserved = new Set([...known, ...incoming]);
+  const assigned = new Set<string>();
+  const copies = new Map<string, string>();
   for (const e of entries) {
     const base = validateEntry(e);
-    const targets = extractLinkTargets(e);
-    const dangling = targets.filter((t) => !known.has(t) && !entries.some((x) => x.id === t));
-    const reasons = [...base, ...dangling.map((t) => "悬空引用：" + t)];
+    if (base.length || assigned.has(e.id)) {
+      result.rejected.push({ id: e?.id ?? "?", reasons: base.length ? base : ["包内 ID 重复"] });
+      continue;
+    }
+    assigned.add(e.id);
 
     const srcId = e.id;
     const isConflict = known.has(srcId);
@@ -212,7 +224,8 @@ export async function validateImport(
     let action: "copy" | "override" | "keep" = "copy";
     if (isConflict) {
       if (strategy === "copy") {
-        resolvedId = resolveUniquifiedId(srcId, known);
+        resolvedId = resolveUniquifiedId(srcId, reserved);
+        copies.set(srcId, resolvedId);
         action = "copy";
       } else if (strategy === "override") {
         action = "override";
@@ -225,19 +238,33 @@ export async function validateImport(
       result.conflicts.push({ sourceId: srcId, resolvedId, action });
       continue;
     }
-    if (reasons.length > 0) {
-      result.rejected.push({ id: srcId, resolvedId: resolvedId !== srcId ? resolvedId : undefined, reasons });
-      if (resolvedId !== srcId) known.add(resolvedId);
-      continue;
+    if (isConflict) result.conflicts.push({ sourceId: srcId, resolvedId, action });
+    reserved.add(resolvedId);
+    enabled.add(resolvedId);
+    result.accepted.push({ ...e, id: resolvedId, origin: "user" });
+  }
+  const rewrite = (s: string) => s.replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]|\{\{([^{}|]+)\}\}/g,
+    (raw, link, alias, transclusion) => {
+      const id = copies.get((link ?? transclusion).trim());
+      return !id ? raw : link ? "[[" + id + (alias ?? "") + "]]" : "{{" + id + "}}";
+    });
+  for (const e of result.accepted) {
+    if (copies.size) {
+      for (const k of ["sourceText", "details", "flavorText", "prerequisite", "benefit"] as const) {
+        const v = e[k];
+        if (typeof v === "string") e[k] = rewrite(v);
+      }
+      if (e.fields) e.fields = Object.fromEntries(Object.entries(e.fields).map(([k,v]) => [k, rewrite(v)]));
+      if (e.wiki) {
+        e.wiki = { ...e.wiki };
+        if (e.wiki.links) e.wiki.links = e.wiki.links.map(l => ({ ...l, target: copies.get(l.target) ?? l.target }));
+        if (e.wiki.transclusions) e.wiki.transclusions = e.wiki.transclusions.map(t => copies.get(t) ?? t);
+      }
+      if (typeof e.grantedBy === "string") e.grantedBy = copies.get(e.grantedBy) ?? e.grantedBy;
     }
-    // 通过：写入（keep 抓 conflict；但如果 id 本身重复于包内，uniquify）
-    const finalId = known.has(resolvedId) ? resolveUniquifiedId(resolvedId, known) : resolvedId;
-    if (finalId !== srcId || (isConflict && strategy === "copy")) {
-      result.conflicts.push({ sourceId: srcId, resolvedId: finalId, action: action === "override" ? "override" : "copy" });
-    }
-    const accepted: Entry = { ...e, id: finalId, origin: "user" };
-    result.accepted.push(accepted);
-    known.add(finalId);
+    const reasons = extractLinkTargets(e).filter(t => !enabled.has(t))
+      .map(t => (known.has(t) ? "依赖包未启用：" : "未解析链接：") + t);
+    if (reasons.length) result.warnings.push({ id: e.id, reasons });
   }
   return result;
 }

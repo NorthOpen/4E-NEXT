@@ -1,10 +1,14 @@
 {
-  "generatedAt": "2026-12-04T00:38:32.195Z",
+  "generatedAt": "2026-12-18T03:31:30.474Z",
   "initial": false,
-  "added": [],
-  "changed": [
-    "机关术士 Artificer",
-    "剑法师 Swordmage"
+  "added": [
+    "显尸之光 Corpse Light",
+    "临终视界 Last Sight Vision",
+    "不死结界 Undead Ward",
+    "骷髅岗哨 Skull Watch",
+    "墓视术 Gravesight",
+    "尸体传送门 Corpse Gate"
   ],
+  "changed": [],
   "removed": []
 }
