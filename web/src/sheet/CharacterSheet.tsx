@@ -188,8 +188,22 @@ const SLOT_CATS: { key: keyof PowerSlots; label: string; color: string }[] = [
   { key: "special", label: "种族/职业威能", color: POWER_CATEGORIES[4].color },
 ];
 
+// 双栏顶部区立绘列的排版基准（dp）：
+//   DIVIDER_MIN_GAP ——「经验」底边与「行动资源」分隔线之间至少留的空隙。
+//   STACK_MIN_GAP ——「等级」与「经验」之间的最小空隙。
+const DIVIDER_MIN_GAP = 16;
+const STACK_MIN_GAP = 6;
+
 /** 语言快选的常见语言（玩家仍可在输入框里自由输入别的） */
 const LANGUAGE_OPTIONS = ["通用语", "地底语", "龙语", "矮人语", "精灵语", "巨人语", "地精语", "原始语", "天界语", "深渊语"];
+
+/** 顶部信息区一格的标签文案：渲染态取纯文本标签，编辑态取 MD 填充字段的 label 属性。 */
+function infoCellLabel(cell: Element | null): string {
+  if (!cell) return "";
+  const rendered = cell.querySelector(".render-name");
+  if (rendered) return (rendered.textContent ?? "").trim();
+  return (cell.querySelector("md-filled-text-field")?.getAttribute("label") ?? "").trim();
+}
 
 function resizeSlots(arr: (string | undefined)[], n: number): (string | undefined)[] {
   const out = [...arr];
@@ -4969,7 +4983,7 @@ export default function CharacterSheet({
   // 注意：程序化设置 activeTabIndex 同样会冒泡 change，所以必须先比对当前值，
   // 否则同步 → change → 同步 会来回触发。
   const tabsBarRef = useRef<HTMLDivElement>(null);
-  // 角色信息卡：仅用于清掉旧版双栏对齐遗留的内联补偿；不要再在这里测量并回写布局。
+  // 角色信息卡：双栏对齐只需要视觉位移，不再用 margin/height 改写布局尺寸。
   const topbarRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!groupedMobile || !activeGroup) return;
@@ -5023,25 +5037,101 @@ export default function CharacterSheet({
   // 同步镜像：滚动联动要读「当前高亮」做同行去重，但不能把它放进 effect 依赖，
   // 否则每次高亮变化都会拆掉重装一次滚动监听。
   const equipSectionRef = useRef("");
-  // 双栏顶部区完全交给 CSS 排版。这里曾通过 useLayoutEffect 实测右侧行位置，再把差值写成
-  // 立绘列的 inline marginTop，同时用 ResizeObserver 观察同一张卡片。margin 会反过来改变
-  // 卡片高度和测量目标，形成反馈并可能膨胀到千万像素；不要再引入这种「测量 → 改自身高度 → 再测量」的对齐。
-  // 这里只做一次清理，避免热更新后旧版本留下的内联补偿继续生效。
+  // 双栏顶部区的立绘列对齐：实测右侧信息行后，只对左侧做视觉位移。
+  // 之前的版本把差值写进 marginTop，margin 会撑高卡片，被 ResizeObserver 再次测量后又继续增大，
+  // 曾出现千万像素的反馈膨胀。这里 level/xp 用 transform，资源区在外层占位不变的前提下
+  // 由内层做 top/height 收拢；它们都不会撑高卡片，所以观察到的目标行不会被对齐本身推动。
   useLayoutEffect(() => {
     const card = topbarRef.current;
-    if (!card) return;
-    const stalePanel = card.querySelector<HTMLElement>(".portrait-col > .resource-panel");
-    if (stalePanel) stalePanel.style.marginTop = "";
-    for (const el of card.querySelectorAll<HTMLElement>(".portrait-col > [data-anchor]")) {
-      el.style.marginTop = "";
-      el.style.height = "";
-      const ctrl = el.querySelector<HTMLElement>(".stepper, .render-value");
-      if (ctrl) {
-        ctrl.style.transform = "";
-        delete ctrl.dataset.dy;
-      }
+    const portrait = card?.querySelector<HTMLElement>(".portrait-col") ?? null;
+    const infoRows = card?.querySelector<HTMLElement>(".info-rows") ?? null;
+    const row3 = card?.querySelector<HTMLElement>(".info-row.row-3") ?? null;
+    const panel = portrait?.querySelector<HTMLElement>(".resource-panel") ?? null;
+    const panelInner = panel?.querySelector<HTMLElement>(".resource-panel-inner") ?? null;
+    const level = portrait?.querySelector<HTMLElement>('[data-anchor="level"]') ?? null;
+    const xp = portrait?.querySelector<HTMLElement>('[data-anchor="xp"]') ?? null;
+    const levelCtrl = level?.querySelector<HTMLElement>(".stepper, .render-value") ?? null;
+
+    const clear = () => {
+      if (level) level.style.transform = "";
+      if (xp) xp.style.transform = "";
+      if (levelCtrl) levelCtrl.style.transform = "";
+      if (panelInner) panelInner.style.removeProperty("--align-resource-top");
+    };
+
+    if (layout !== "double" || !card || !portrait || !infoRows || !row3 || !panel || !panelInner || !level || !xp) {
+      clear();
+      return;
     }
-  }, [layout]);
+
+    let raf = 0;
+    let disposed = false;
+    const sync = () => {
+      raf = 0;
+      if (disposed) return;
+      // 每次从自然位置量起。这里清掉的只是 transform / 内层 top，不会改变外层布局。
+      clear();
+
+      const cells = [...row3.children] as HTMLElement[];
+      const pick = (name: string, fallback: number) =>
+        cells.find((c) => infoCellLabel(c) === name) ?? cells[fallback] ?? null;
+      const gender = pick("性别", 0);
+      const body = pick("体型", 2);
+      const row3Bottom = row3.getBoundingClientRect().bottom;
+      const bodyOnOwnRow =
+        !!body && !!gender && body.getBoundingClientRect().top > gender.getBoundingClientRect().top + 2;
+
+      // ① 等级：整格与「性别」字段同顶；底边靠单独位移步进器对齐，不改变格子高度。
+      let levelShift = 0;
+      if (gender) {
+        levelShift = gender.getBoundingClientRect().top - level.getBoundingClientRect().top;
+        level.style.transform = `translateY(${levelShift}px)`;
+      }
+
+      // ② 经验：两列时底边对齐「体型」行；四列时跟随等级，保持原有自然间距。
+      if (bodyOnOwnRow && body) {
+        const levelBottom = level.getBoundingClientRect().bottom;
+        const box = xp.getBoundingClientRect();
+        const wantBottom = Math.min(
+          Math.max(body.getBoundingClientRect().bottom, levelBottom + STACK_MIN_GAP + box.height),
+          row3Bottom - DIVIDER_MIN_GAP
+        );
+        xp.style.transform = `translateY(${wantBottom - box.height - box.top}px)`;
+      } else if (levelShift) {
+        xp.style.transform = `translateY(${levelShift}px)`;
+      }
+
+      // ③ 等级步进器向下贴齐「性别」字段底边，同时不压到经验框。
+      if (gender && levelCtrl) {
+        const cell = gender.getBoundingClientRect();
+        const ctrlBottom = levelCtrl.getBoundingClientRect().bottom;
+        let dy = Math.round(Math.max(0, cell.bottom - ctrlBottom));
+        dy = Math.min(dy, Math.max(0, Math.round(xp.getBoundingClientRect().top - 4 - ctrlBottom)));
+        dy = Math.min(dy, 20);
+        if (dy > 0) levelCtrl.style.transform = `translateY(${dy}px)`;
+      }
+
+      // ④ 行动资源：外层面板仍占原来的 flex 高度，只有内层按差值做视觉位移。
+      //    目标点是 row3 底边（体重/视觉那一行）；内层底边保持在原位置，所以不会溢出卡片。
+      const top = row3Bottom - panel.getBoundingClientRect().top;
+      panelInner.style.setProperty("--align-resource-top", `${top}px`);
+    };
+
+    sync();
+    if (document.fonts && document.fonts.status !== "loaded") {
+      document.fonts.ready.then(() => { if (!disposed && !raf) raf = requestAnimationFrame(sync); });
+    }
+    const ro = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(sync); });
+    ro.observe(card);
+    ro.observe(infoRows);
+    ro.observe(row3);
+    return () => {
+      disposed = true;
+      ro.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+      clear();
+    };
+  }, [layout, mode]);
   const equipNavRef = useRef<HTMLElement>(null);
   // 点击导航后有一段平滑滚动，这期间滚动监听读到的都是中间位置；
   // 记住「目标滚动位置」，等真正滚到位再把高亮交回滚动联动
@@ -6688,44 +6778,46 @@ export default function CharacterSheet({
   // 行动资源面板：行动点 / 里程碑 / 灵能点（位于经验下方，尺寸与原先一致）
   const resourcePanel = (
     <div className="resource-panel">
-      <div className="resource-item">
-        <span className="field-label">行动点</span>
-        {mode === "render" ? (
-          <span className="level-value">{char.actionPoints}</span>
-        ) : (
-          <div className="stepper">
-            <button type="button" className="step" onClick={() => setChar({ ...char, actionPoints: Math.max(0, char.actionPoints - 1) })}>−</button>
+      <div className="resource-panel-inner">
+        <div className="resource-item">
+          <span className="field-label">行动点</span>
+          {mode === "render" ? (
             <span className="level-value">{char.actionPoints}</span>
-            <button type="button" className="step" onClick={() => setChar({ ...char, actionPoints: Math.min(5, char.actionPoints + 1) })}>+</button>
-            <button type="button" className="step reset" title="重置行动点" onClick={() => setChar({ ...char, actionPoints: 1 })}>↺</button>
-          </div>
-        )}
-      </div>
-      <div className="resource-item">
-        <span className="field-label">里程碑</span>
-        {mode === "render" ? (
-          <span className="level-value">{char.milestones ?? 0}</span>
-        ) : (
-          <div className="stepper">
-            <button type="button" className="step" onClick={() => setChar({ ...char, milestones: Math.max(0, (char.milestones ?? 0) - 1), actionPoints: Math.max(0, char.actionPoints - 1) })}>−</button>
+          ) : (
+            <div className="stepper">
+              <button type="button" className="step" onClick={() => setChar({ ...char, actionPoints: Math.max(0, char.actionPoints - 1) })}>−</button>
+              <span className="level-value">{char.actionPoints}</span>
+              <button type="button" className="step" onClick={() => setChar({ ...char, actionPoints: Math.min(5, char.actionPoints + 1) })}>+</button>
+              <button type="button" className="step reset" title="重置行动点" onClick={() => setChar({ ...char, actionPoints: 1 })}>↺</button>
+            </div>
+          )}
+        </div>
+        <div className="resource-item">
+          <span className="field-label">里程碑</span>
+          {mode === "render" ? (
             <span className="level-value">{char.milestones ?? 0}</span>
-            <button type="button" className="step" onClick={() => setChar({ ...char, milestones: Math.min(99, (char.milestones ?? 0) + 1), actionPoints: Math.min(5, char.actionPoints + 1) })}>+</button>
-            <button type="button" className="step reset" title="重置里程碑" onClick={() => setChar({ ...char, milestones: 0 })}>↺</button>
-          </div>
-        )}
-      </div>
-      <div className="resource-item">
-        <span className="field-label">灵能点</span>
-        {mode === "render" ? (
-          <span className="level-value">{char.powerPoints ?? 0}</span>
-        ) : (
-          <div className="stepper">
-            <button type="button" className="step" onClick={() => setChar({ ...char, powerPoints: Math.max(0, (char.powerPoints ?? 0) - 1) })}>−</button>
+          ) : (
+            <div className="stepper">
+              <button type="button" className="step" onClick={() => setChar({ ...char, milestones: Math.max(0, (char.milestones ?? 0) - 1), actionPoints: Math.max(0, char.actionPoints - 1) })}>−</button>
+              <span className="level-value">{char.milestones ?? 0}</span>
+              <button type="button" className="step" onClick={() => setChar({ ...char, milestones: Math.min(99, (char.milestones ?? 0) + 1), actionPoints: Math.min(5, char.actionPoints + 1) })}>+</button>
+              <button type="button" className="step reset" title="重置里程碑" onClick={() => setChar({ ...char, milestones: 0 })}>↺</button>
+            </div>
+          )}
+        </div>
+        <div className="resource-item">
+          <span className="field-label">灵能点</span>
+          {mode === "render" ? (
             <span className="level-value">{char.powerPoints ?? 0}</span>
-            <button type="button" className="step" onClick={() => setChar({ ...char, powerPoints: Math.min(99, (char.powerPoints ?? 0) + 1) })}>+</button>
-            <button type="button" className="step reset" title="重置灵能点" onClick={() => setChar({ ...char, powerPoints: hybridPowerPoints(char, resolveClassId, resolvePowerId) ?? psionicPowerPoints(char.classId, char.level) ?? 0 })}>↺</button>
-          </div>
-        )}
+          ) : (
+            <div className="stepper">
+              <button type="button" className="step" onClick={() => setChar({ ...char, powerPoints: Math.max(0, (char.powerPoints ?? 0) - 1) })}>−</button>
+              <span className="level-value">{char.powerPoints ?? 0}</span>
+              <button type="button" className="step" onClick={() => setChar({ ...char, powerPoints: Math.min(99, (char.powerPoints ?? 0) + 1) })}>+</button>
+              <button type="button" className="step reset" title="重置灵能点" onClick={() => setChar({ ...char, powerPoints: hybridPowerPoints(char, resolveClassId, resolvePowerId) ?? psionicPowerPoints(char.classId, char.level) ?? 0 })}>↺</button>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -6739,7 +6831,7 @@ export default function CharacterSheet({
         <div className="topbar-flex">
           <div className="portrait-col">
             <PortraitFrame />
-            {/* data-anchor：旧版对齐逻辑可能残留的内联补偿清理锚点（见上方的 cleanup effect）。 */}
+            {/* data-anchor：立绘列的对齐锚点，供上方的对齐 effect 测量视觉位移。 */}
             {mode === "render" ? (
               <div className="render-field" data-anchor="level"><span className="render-name">等级</span><span className="render-value">{char.level}</span></div>
             ) : (

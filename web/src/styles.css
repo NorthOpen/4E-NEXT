@@ -704,6 +704,7 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 .mini-block.tall { flex: 1; }
 /* 行动资源面板：行动点 / 里程碑 / 灵能点（单栏：语言行内联；双栏：经验下方三行堆叠） */
 .resource-panel { display: inline-flex; align-items: center; gap: 24px; flex-basis: 100%; }
+.resource-panel-inner { display: contents; }
 .resource-item { display: inline-flex; align-items: center; gap: 6px; }
 .resource-item .field-label { font-size: 12px; }
 .resource-item .stepper { display: flex; align-items: center; gap: 8px; }
@@ -2269,16 +2270,32 @@ md-dialog.sheet-dialog-xw .picker-cards {
    这里不用描边容器：卡里再套一个卡片（border + 容器色）在 MD3 里是重复描边，也会抢走数值的注意力。 */
 .lt-cell .topbar .portrait-col { justify-content: flex-start; }
 .lt-cell .topbar .portrait-col > .resource-panel {
+  position: relative;
   flex: 1 1 auto;
-  /* 行动资源由 CSS 在剩余空间里平分；不要再由 JS 实测右侧行高后写 margin-top——
-     顶部卡会被这个 margin 反向撑高，测量目标随之下移，容易形成正反馈。 */
+  /* 外层只保留原来的 flex 占位，不直接放可见内容。对齐由内层的 top/height 做视觉位移：
+     外层的布局尺寸不变，卡片和右侧信息行就不会被对齐值反向推动。 */
   margin-top: 0;
-  padding: 12px 0 0;
+  padding: 0;
   border: 0;
+  background: none;
+  justify-content: normal;
+  gap: 0;
+}
+.lt-cell .topbar .portrait-col > .resource-panel > .resource-panel-inner {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  top: var(--align-resource-top, 0px);
+  height: calc(100% - max(0px, var(--align-resource-top, 0px)));
+  width: 100%;
+  align-items: center;
+  margin: 0;
+  padding: 12px 0 0;
   border-top: 1px solid var(--md-sys-color-outline-variant);
   background: none;
   justify-content: space-evenly;
   gap: 0;
+  box-sizing: border-box;
 }
 
 
