@@ -195,6 +195,20 @@ export function migrateCharacter(c: Partial<Character>): Character {
       utility: base.powerSlots?.utility ?? [],
       special: base.powerSlots?.special ?? ["", ""],
     },
+    // 玩家删除 / 替换过的自动授予记录：旧存档没有这两个字段 → 空；手改坏的类型收敛回容器类型。
+    dismissedGrantedPowerIds: Array.isArray((base as { dismissedGrantedPowerIds?: unknown }).dismissedGrantedPowerIds)
+      ? (base.dismissedGrantedPowerIds ?? []).filter((x): x is string => typeof x === "string" && x !== "")
+      : [],
+    featReplacedPowerIds: (() => {
+      const raw = (base as { featReplacedPowerIds?: unknown }).featReplacedPowerIds;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      const out: Record<number, string> = {};
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        const idx = Number(k);
+        if (Number.isInteger(idx) && idx >= 0 && typeof v === "string" && v) out[idx] = v;
+      }
+      return out;
+    })(),
     featSlots: base.featSlots ?? [],
     featChoices: (base as { featChoices?: Record<number, string> }).featChoices ?? {},
     classFeatureChoices: (base as { classFeatureChoices?: Record<string, string> }).classFeatureChoices ?? {},
@@ -333,6 +347,16 @@ export interface Character {
   organization?: string;
   powerSlots: PowerSlots;
   powerSlotOverrides?: Partial<Record<keyof PowerSlots, number>>;
+  /**
+   * 玩家亲手清掉 / 覆盖掉的威能 id：自动授予不得把它补回槽位，直到玩家亲手再次选择它。
+   * 不区分来源（种族 / 职业 / 专长 / 主题 / 典范），由 powerGrants.ts 统一裁决。
+   */
+  dismissedGrantedPowerIds?: string[];
+  /**
+   * 替换型专长槽位下标 → 被它替换掉的旧威能 id。
+   * 专长存续期间旧威能被抑制；移除专长时旧威能回到新威能所在的格子（替换是可逆的规则效果）。
+   */
+  featReplacedPowerIds?: Record<number, string>;
   featSlots: string[];
   featSlotOverride?: number;
   featChoices: Record<number, string>; // 选择型专长的具体选择（键 = 专长槽位下标，值 = 所选内容如「长剑 Longsword」或「法珠」）
@@ -571,6 +595,8 @@ export function defaultCharacter(): Character {
     faith: "",
     organization: "",
     powerSlots: { atWill: [], encounter: [], daily: [], utility: [], special: ["", ""] },
+    dismissedGrantedPowerIds: [],
+    featReplacedPowerIds: {},
     defenseMods: emptyDefenseMods(),
     speedMods: emptySpeedMods(),
     customBonuses: emptyCustomBonuses(),

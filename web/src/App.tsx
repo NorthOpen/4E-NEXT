@@ -15,7 +15,7 @@ import GmView from "./GmView";
 import StoryView from "./StoryView";
 import ReviewView from "./ReviewView";
 import GmAiView from "./GmAiView";
-import { loadCards, saveCards, loadActiveId, saveActiveId, safeSetItem, uid, type SavedCard } from "./lib/storage";
+import { readCards, saveCards, loadActiveId, saveActiveId, safeSetItem, uid, type SavedCard } from "./lib/storage";
 import { buildCharacterExport, characterExportFileName, type CharacterExportFile, type CharacterExportMode } from "./lib/characterExport";
 import { buildCharacterTextExport, characterTextFileName, type TextExportFormat } from "./lib/characterText";
 import { defaultCharacter, migrateCharacter, type Character } from "./sheet/character";
@@ -34,6 +34,35 @@ import { useIsMobile } from "./lib/media";
 // type 导入在编译期被抹掉，不会和 App 形成运行时循环依赖。
 export type View = "sheet" | "background" | "reserve" | "overview" | "guide" | "search" | "ai" | "homebrew" | "settings";
 type Layout = "single" | "double";
+
+interface ShellBoot {
+  cards: SavedCard[];
+  activeId: string;
+  char: Character;
+  /** 非空 = 启动时读取本机存档失败。此时只给内存占位，禁止自动保存覆盖旧数据。 */
+  readError?: string;
+}
+
+/**
+ * 构造启动时的内存状态。
+ * 读取失败与「真的没有存档」严格分开：前者不写任何东西，交给错误界面提示重试；
+ * 只有后者才创建一张空白默认卡。
+ */
+function readShellBoot(): ShellBoot {
+  const res = readCards();
+  if (!res.ok) {
+    const card: SavedCard = { id: uid(), name: "角色 1", char: defaultCharacter(), updatedAt: Date.now() };
+    return { cards: [card], activeId: card.id, char: card.char, readError: res.reason };
+  }
+  const loaded = res.cards.map((card) => ({ ...card, char: migrateCharacter(card.char) }));
+  if (loaded.length === 0) {
+    const card: SavedCard = { id: uid(), name: "角色 1", char: defaultCharacter(), updatedAt: Date.now() };
+    return { cards: [card], activeId: card.id, char: card.char };
+  }
+  const savedActive = loadActiveId();
+  const active = loaded.find((c) => c.id === savedActive) ?? loaded[0];
+  return { cards: loaded, activeId: active.id, char: active.char };
+}
 
 // 手机端底部导航（MD3 NavigationBar）：只放建卡/跑团最常用的 4 个顶级目标。
 // MD3 规定 NavigationBar 容纳 3–5 项，其余入口（存档 / 导引 / 私设 / 百科 / 设置）
@@ -163,15 +192,12 @@ function Shell() {
   viewRef.current = view;
 
   // 手机端断点由 useIsMobile 统一监听（横竖屏切换 / 窗口缩放）
-  const [cards, setCards] = useState<SavedCard[]>(() => {
-    const loaded = loadCards().map((card) => ({ ...card, char: migrateCharacter(card.char) }));
-    if (loaded.length > 0) return loaded;
-    const first: SavedCard = { id: uid(), name: "角色 1", char: defaultCharacter(), updatedAt: Date.now() };
-    saveCards([first]);
-    return [first];
-  });
-  const [activeId, setActiveId] = useState<string>(() => loadActiveId() ?? cards[0]?.id ?? "");
-  const [char, setChar] = useState<Character>(() => cards.find((c) => c.id === activeId)?.char ?? defaultCharacter());
+  // 一次性启动快照：读取失败时保留「读失败」标志，绝不当成空存档写回覆盖。
+  const [boot] = useState<ShellBoot>(() => readShellBoot());
+  const [cards, setCards] = useState<SavedCard[]>(boot.cards);
+  const [activeId, setActiveId] = useState<string>(boot.activeId);
+  const [char, setChar] = useState<Character>(boot.char);
+  const storageReadError = boot.readError ?? "";
   const [cardOpen, setCardOpen] = useState(false);
   // ===== 导引模式（新手教程）=====
   // 进度绑在一张「导引专用人物卡」上（lib/guide）：卡片内容由上面的自动存档负责，
@@ -197,6 +223,9 @@ function Shell() {
   // 所以这些入口先调 flushCardSave() 把当前 char 立刻写回当前卡。
   const charRef = useRef(char);
   charRef.current = char;
+  // 卡片列表的最新快照：导出 / 切后台需要同步落盘（等 React 的 setState 更新器跑完可能已经太晚）。
+  const cardsRef = useRef(cards);
+  cardsRef.current = cards;
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /** 把「当前 char 的最新内容」合并进卡片列表（不动别的卡）：切档 / 新建 / 删除前先过这一道 */
@@ -213,16 +242,18 @@ function Shell() {
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    if (!activeIdRef.current) return;
-    setCards((p) => {
-      const next = withFlushedActive(p);
-      saveCards(next);
-      return next;
-    });
+    if (!activeIdRef.current || storageReadError) return;
+    // 同步写盘：pagehide / 切后台时不能再指望异步 setState 的更新器来得及执行。
+    const next = withFlushedActive(cardsRef.current);
+    cardsRef.current = next;
+    setCards(next);
+    saveCards(next);
   }
 
   // 自动保存：char 变更防抖写回当前卡
   useEffect(() => {
+    // 启动读取失败时只展示错误页，绝不能用内存里的占位空白卡覆盖旧存档。
+    if (storageReadError) return;
     if (skipAutoSave.current) {
       skipAutoSave.current = false;
       return;
@@ -241,7 +272,25 @@ function Shell() {
         saveTimerRef.current = null;
       }
     };
-  }, [char, activeId]);
+  }, [char, activeId, storageReadError]);
+
+  // 切后台 / 页面离开（安卓分享面板、切应用、关闭标签）前，把还压在 400ms 防抖里的编辑同步写盘。
+  // 安卓原生侧 onPause 也会 flush 原生存储，但网页层的防抖定时器等不到那时候。
+  useEffect(() => {
+    const flush = () => flushCardSave();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 首次打开自动播放教学模式。延后一拍再开：首屏要把导航渲染出来，
   // 教学的高亮块才量得到位置（找不到锚点时它会退化成居中卡片，但那样就白讲了）。
@@ -259,7 +308,11 @@ function Shell() {
   // 用户接着编辑就会把刚拉下来的改动覆盖掉。
   useEffect(() => {
     function onApplied() {
-      const loaded = loadCards().map((card) => ({ ...card, char: migrateCharacter(card.char) }));
+      const res = readCards();
+      // 同步刚把合并结果写回本机后读失败：保持当前内存状态，绝不拿空列表覆盖
+      if (!res.ok) return;
+      const loaded = res.cards.map((card) => ({ ...card, char: migrateCharacter(card.char) }));
+      if (loaded.length === 0) return;
       setCards(loaded);
       const keep = loaded.some((c) => c.id === activeIdRef.current) ? activeIdRef.current : loaded[0]?.id ?? "";
       setActiveId(keep);
@@ -493,6 +546,8 @@ function Shell() {
 
   // 导出存档：单文件 JSON，包含 人物/储备/速览/背景 四页内容
   async function exportSave(mode: CharacterExportMode) {
+    // 先把防抖里还没写盘的编辑落下来：安卓分享面板会把 App 切到后台，系统可能回收页面。
+    flushCardSave();
     let data: CharacterExportFile;
     try {
       data = await buildCharacterExport(char, mode);
@@ -506,6 +561,7 @@ function Shell() {
   // 导出文字文档：人物页全部板块 + 威能/专长/装备/仪式全文，按所选格式排版成 Markdown 或纯文本。
   // 与 JSON 存档不同，这里不要求先在人物页 —— 数据直接从 char 与词条缓存里取。
   async function exportText(format: TextExportFormat) {
+    flushCardSave();
     let text: string;
     try {
       text = await buildCharacterTextExport(char, format);
@@ -539,6 +595,8 @@ function Shell() {
   async function doExport(format: ExportFormat) {
     const node = captureRef.current;
     if (!node) return;
+    // 同上：图片/PDF 导出前先确保当前编辑已经落到本机存档。
+    flushCardSave();
     const prevMode = mode;
     const prevLayoutRaw = layoutRaw;
     const forceSingle = format === "pdf";
@@ -610,6 +668,24 @@ function Shell() {
         maskImage: featherMask(bgFeather),
       }
     : undefined;
+
+  // 启动时读取存档失败：不进入编辑界面、不自动保存，旧存档保持原样。
+  // 安卓端导出会拉起系统分享面板；页面若被回收后重新加载，桥接就绪时序曾让这次读取
+  // 可能失败。以前这个失败会直接落到「新建空白卡并写回」——用户看到的就是数据被清空。
+  if (storageReadError) {
+    return (
+      <div className="app">
+        <main className="content">
+          <section className="block" style={{ margin: "48px auto", maxWidth: 560 }}>
+            <h3 className="block-title">读取存档失败</h3>
+            <p className="hint">没有改动本机存档。为避免把临时读取失败当成“空存档”写回，已暂停自动保存。</p>
+            <p className="hint">{storageReadError}</p>
+            <FilledButton onClick={() => window.location.reload()}>重新读取</FilledButton>
+          </section>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

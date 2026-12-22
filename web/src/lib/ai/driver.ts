@@ -20,6 +20,7 @@ import {
 import type { Character } from "../../sheet/character";
 import { BUY_POINTS, buyPointsUsed, parseClassSkills, parseTrainedSkillCount, purchaseAbilities, type PowerSlots } from "../../sheet/character";
 import { raceAdjustments } from "../../sheet/subrace";
+import { suppressedGrantedPowerIds } from "../../sheet/powerGrants";
 import {
   applyAbilityScores,
   applyClassPick,
@@ -65,10 +66,12 @@ function takenPowerIds(char: Character): Set<string> {
   for (const c of ["atWill", "encounter", "daily", "utility", "special"] as (keyof PowerSlots)[]) {
     for (const id of char.powerSlots?.[c] ?? []) if (id) out.add(id);
   }
+  // 被玩家删掉 / 正被专长替换的威能不在面板上，也不该继续占用候选名额（面板是最终事实）。
+  const suppressed = suppressedGrantedPowerIds(char);
   for (const arr of [char.classGrantedPowerIds, char.raceGrantedPowerIds, char.raceAutoGrantedPowerIds, char.themeGrantedPowerIds]) {
-    for (const id of arr ?? []) if (id) out.add(id);
+    for (const id of arr ?? []) if (id && !suppressed.has(id)) out.add(id);
   }
-  for (const ids of Object.values(char.featGrantedPowerIds ?? {})) for (const id of ids) if (id) out.add(id);
+  for (const ids of Object.values(char.featGrantedPowerIds ?? {})) for (const id of ids) if (id && !suppressed.has(id)) out.add(id);
   return out;
 }
 

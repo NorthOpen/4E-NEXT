@@ -1,12 +1,5 @@
 import { platform } from "@platform";
-import type { Character } from "../sheet/character";
-
-export interface SavedCard {
-  id: string;
-  name: string;
-  char: Character;
-  updatedAt: number;
-}
+import { parseStoredCards, type CardsReadResult, type SavedCard } from "./cardStore";
 
 const CARDS_KEY = "4enext.cards.v1";
 const ACTIVE_KEY = "4enext.activeCard.v1";
@@ -15,16 +8,28 @@ export function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-export function loadCards(): SavedCard[] {
+// 解析逻辑在 cardStore.ts（纯函数，可单测）；这里保留再导出，调用方不用改 import 路径。
+export { parseStoredCards } from "./cardStore";
+export type { CardsReadResult, SavedCard } from "./cardStore";
+
+/** 读取人物卡存档：明确区分「空」与「读取失败」。 */
+export function readCards(): CardsReadResult {
+  let raw: string | null;
   try {
-    const raw = platform.storage.getItem(CARDS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((c) => c && typeof c.id === "string" && c.char && typeof c.name === "string");
-  } catch {
-    return [];
+    raw = platform.storage.getItem(CARDS_KEY);
+  } catch (e) {
+    return { ok: false, reason: "读取本地存储失败：" + (e instanceof Error ? e.message : String(e)) };
   }
+  return parseStoredCards(raw);
+}
+
+/**
+ * 兼容旧调用方（设置页计数等）：读取失败返回 []。
+ * 所有会决定「是否覆盖存储 / 是否同步删除」的路径必须用 readCards() 拿到 ok 标志。
+ */
+export function loadCards(): SavedCard[] {
+  const res = readCards();
+  return res.ok ? res.cards : [];
 }
 
 /**

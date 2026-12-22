@@ -8,10 +8,10 @@
 // 信封里的 updatedAt 由 payload 派生（卡片取 card.updatedAt，包取 pool.updatedAt），
 // 保证同一份数据在任何设备上算出相同的 updatedAt 与 hash。
 
-import { loadCards, saveCards, uid, type SavedCard } from "../storage";
+import { readCards, saveCards, uid, type SavedCard } from "../storage";
 import { loadPools, replaceAllPools, type HomebrewPool } from "../userdata";
 import { documentToBase, emptyDocument, makeRecord, mergeDocuments, type MergeHooks } from "./merge";
-import type { BaseMap, MergeResult, SyncDocument, SyncRecord, Tombstones } from "./types";
+import { SyncError, type BaseMap, type MergeResult, type SyncDocument, type SyncRecord, type Tombstones } from "./types";
 
 export type CardRecord = SyncRecord<SavedCard>;
 export type PoolRecord = SyncRecord<HomebrewPool>;
@@ -78,7 +78,13 @@ export function buildLocalDocument(
   lastSyncAt: number,
 ): LocalDoc {
   const doc = emptyLocalDocument(deviceId);
-  for (const c of loadCards()) doc.cards[c.id] = makeRecord(c.id, c.updatedAt || 0, c);
+  // 读取失败绝不能当成「本机一张卡都没有」：那会在三方合并里给所有卡生成删除墓碑，
+  // 把远端也一并删掉。失败时直接中止这次同步，本机与远端都保持原样。
+  const localCards = readCards();
+  if (!localCards.ok) {
+    throw new SyncError("parse", "读取本机人物卡失败：" + localCards.reason + "。已中止同步，避免把本机当作空存档覆盖远端。");
+  }
+  for (const c of localCards.cards) doc.cards[c.id] = makeRecord(c.id, c.updatedAt || 0, c);
   for (const p of loadPools()) doc.pools[p.id] = makeRecord(p.id, poolTime(p), p);
 
   const tombstones: Tombstones = { ...storedTombstones };

@@ -2,8 +2,8 @@
 //
 // 为什么必须有这一层：AI 落子必须与用户点选产生**逐字段相同**的结果，
 // 否则「AI 改的卡」与「手点的卡」会长得不一样，出问题时无从对照。
-// 目前抽出威能槽位一条；换职业/种族/主题的连带清理（classGrantedPowerIds 等）还留在
-// CharacterSheet 的事件处理里，等下一阶段一并搬过来，届时两处共用同一份。
+// 目前威能槽位、专长、属性、职业、种族、典范/传奇的落子都在这里；自动授予的删除墓碑与
+// 专长替换裁决在 sheet/powerGrants.ts（人物页与 AI 共用同一个纯函数模块）。
 
 import type { Entry } from "../data/types";
 import { isHybridTalentFeat } from "../lib/hybrid";
@@ -14,6 +14,13 @@ import { featGrantedPowers, featGrantedPowerSlot, featReplacementInfo } from "./
 import { hybridPowerPoints, psionicPowerPoints } from "./powerpoints";
 import { featChoiceInfo } from "./proficiency";
 import { abilityBoostCounts, clampLevel, normAbilityGrowth, normAbilityScores, reconcileAbilities, xpForLevel } from "./leveling";
+import {
+  forgetDismissedGrants,
+  placeGrantedPowers,
+  removeFeatSlotGrants,
+  selectPowerInSlot,
+  suppressedGrantedPowerIds,
+} from "./powerGrants";
 
 export type PowerCat = "atWill" | "encounter" | "daily" | "utility";
 
@@ -24,13 +31,15 @@ export interface EntryMaps {
 
 /** 选中一个威能（与人物页 PowerSlotPicker.onSelect 的行为一致，含混职灵能点重算）。 */
 export function applyPowerPick(char: Character, cat: PowerCat, index: number, id: string, maps: EntryMaps): Character {
-  const powerSlots: PowerSlots = setPowerSlot(char.powerSlots, cat, index, id);
+  // 手点 / AI / 抽卡共用：覆盖掉自动授予的旧威能时记墓碑，亲手选中的威能解除墓碑（见 powerGrants.ts）。
+  const picked = selectPowerInSlot(char, cat, index, id);
+  const powerSlots: PowerSlots = picked.powerSlots;
   // 混职灵能职业的每日灵能点随随意威能变化，选完必须重算 —— 与人物页同一处逻辑
   const rec =
     cat === "atWill"
-      ? hybridPowerPoints({ ...char, powerSlots }, (i) => maps.classById.get(i), (i) => maps.powerById.get(i))
+      ? hybridPowerPoints({ ...picked, powerSlots }, (i) => maps.classById.get(i), (i) => maps.powerById.get(i))
       : undefined;
-  return { ...char, powerSlots, ...(rec !== undefined ? { powerPoints: rec } : {}) };
+  return { ...picked, powerSlots, ...(rec !== undefined ? { powerPoints: rec } : {}) };
 }
 
 /**
@@ -71,22 +80,17 @@ const SLOT_KEYS: (keyof PowerSlots)[] = ["atWill", "encounter", "daily", "utilit
  * 需要玩家补选项（武器/法器/混职天赋）时只提示、不猜 —— 那是玩家的选择。
  */
 export function applyFeatPick(char: Character, index: number, feat: Entry, lookup: (t: string) => Entry | undefined): FeatPickOutcome {
-  const previousIds = char.featGrantedPowerIds?.[index] ?? [];
-  const featGrantedPowerIds: Record<number, string[]> = { ...char.featGrantedPowerIds };
-  delete featGrantedPowerIds[index];
+  // 先摘掉旧专长的全部连带效果（含恢复被它替换的旧威能）——与人物页 removeFeatGrantedPowers 同源。
+  const cleared = removeFeatSlotGrants(char, index);
+  const featGrantedPowerIds: Record<number, string[]> = cleared.featGrantedPowerIds;
+  const powerSlots: PowerSlots = cleared.powerSlots;
 
-  const powerSlots: PowerSlots = { ...char.powerSlots };
-  if (previousIds.length > 0) {
-    const drop = new Set(previousIds);
-    for (const c of SLOT_KEYS) powerSlots[c] = powerSlots[c].map((id) => (id && drop.has(id) ? "" : id));
-  }
-
-  const featChoices = { ...char.featChoices };
+  const featChoices = { ...cleared.featChoices };
   delete featChoices[index];
-  const featSlots = setFeatSlot(char.featSlots, index, feat.id);
+  const featSlots = setFeatSlot(cleared.featSlots, index, feat.id);
 
   const needsChoice = !!featChoiceInfo(feat) || isHybridTalentFeat(feat);
-  const base: Character = { ...char, powerSlots, featSlots, featChoices, featGrantedPowerIds };
+  const base: Character = { ...cleared, powerSlots, featSlots, featChoices, featGrantedPowerIds };
 
   if (featReplacementInfo(feat, lookup)) {
     return { char: base, granted: [], needsChoice, needsReplacement: true };
@@ -95,23 +99,14 @@ export function applyFeatPick(char: Character, index: number, feat: Entry, looku
   const powers = featGrantedPowers(feat, lookup);
   if (powers.length === 0) return { char: base, granted: [], needsChoice, needsReplacement: false };
 
-  const used = new Set<string>();
-  for (const c of SLOT_KEYS) for (const id of powerSlots[c]) if (id) used.add(id);
-  for (const pw of powers) {
-    if (used.has(pw.id)) continue;
-    const cat = featGrantedPowerSlot(feat, pw);
-    if (!cat) continue;
-    const arr = [...powerSlots[cat]];
-    const i = arr.findIndex((x) => !x);
-    if (i >= 0) arr[i] = pw.id;
-    else arr.push(pw.id);
-    powerSlots[cat] = arr;
-    used.add(pw.id);
-  }
-
+  // 与人物页同一份落位 + 删除墓碑规则：被玩家删掉、仍被其它来源授予的威能不会被这一条新专长硬塞回来。
+  const placed = placeGrantedPowers(base, powers, (pw) => featGrantedPowerSlot(feat, pw));
+  const granted = powers
+    .filter((pw) => SLOT_KEYS.some((c) => (placed.powerSlots[c] ?? []).includes(pw.id)))
+    .map((pw) => pw.id);
   return {
-    char: { ...base, powerSlots, featGrantedPowerIds: { ...featGrantedPowerIds, [index]: powers.map((x) => x.id) } },
-    granted: powers.map((x) => x.id),
+    char: { ...placed, featGrantedPowerIds: { ...featGrantedPowerIds, [index]: powers.map((x) => x.id) } },
+    granted,
     needsChoice,
     needsReplacement: false,
   };
@@ -150,11 +145,13 @@ export function isBlankBuild(char: Character): boolean {
  * 「旧职业授予的威能随职业走」在这里一并摘除 —— 换了职业还留着上一个职业送的威能是不对的。
  */
 export function applyClassPick(char: Character, ids: string[], isHybrid: boolean, maps: EntryMaps): Character {
-  const gone = new Set(char.classGrantedPowerIds ?? []);
-  const powerSlots: PowerSlots = { ...char.powerSlots };
+  // 旧职业带来的删除墓碑随职业一起作废；新职业重新获得同 id 的威能时应按新来源重新授予。
+  const cleaned = forgetDismissedGrants(char, char.classGrantedPowerIds ?? []);
+  const gone = new Set(cleaned.classGrantedPowerIds ?? []);
+  const powerSlots: PowerSlots = { ...cleaned.powerSlots };
   for (const c of SLOT_KEYS) powerSlots[c] = powerSlots[c].map((id) => (id && gone.has(id) ? "" : id));
   return {
-    ...char,
+    ...cleaned,
     hybrid: isHybrid,
     classId: ids[0],
     classId2: ids[1],
@@ -169,19 +166,21 @@ export function applyClassPick(char: Character, ids: string[], isHybrid: boolean
     powerPoints:
       hybridPowerPoints({ classId: ids[0], classId2: ids[1], powerSlots }, (i) => maps.classById.get(i), (i) => maps.powerById.get(i)) ??
       psionicPowerPoints(ids[0], char.level) ??
-      char.powerPoints,
+      cleaned.powerPoints,
   };
 }
 
 /** 换种族（与人物页种族选择分支同一套结果）：条目本身是亚种时，落到父种族并带上亚种增益。 */
 export function applyRacePick(char: Character, race: Entry, allRaces: Entry[]): Character {
+  // 换种族：旧种族产生的删除墓碑不再适用于新种族。
+  const cleaned = forgetDismissedGrants(char, [...(char.raceAutoGrantedPowerIds ?? []), ...(char.raceGrantedPowerIds ?? [])]);
   const subInfo = parseSubraceInfo(race.sourceText);
   const baseRace = subInfo ? allRaces.find((x) => (x.name + " " + (x.nameEn ?? "")).trim() === subInfo.baseRaceName) : undefined;
   if (subInfo && baseRace) {
     const applied: Record<string, boolean> = {};
     for (const b of subInfo.benefits) applied[b.title] = true;
     return {
-      ...char,
+      ...cleaned,
       raceId: baseRace.id,
       subraceId: race.id,
       subraceBenefits: applied,
@@ -191,7 +190,7 @@ export function applyRacePick(char: Character, race: Entry, allRaces: Entry[]): 
     };
   }
   return {
-    ...char,
+    ...cleaned,
     raceId: race.id,
     subraceId: undefined,
     subraceBenefits: {},
@@ -251,21 +250,25 @@ function dropGrantedPowers(slots: PowerSlots, ids: string[]): PowerSlots {
  * 换典范时先摘掉上一条典范自动放进槽位的威能，再放新的。
  */
 export function applyParagonPick(char: Character, path: Entry | undefined, deps: ParagonDeps): Character {
-  const powerSlots = dropGrantedPowers(char.powerSlots, char.paragonGrantedPowerIds ?? []);
+  // 换典范：旧典范的删除墓碑随典范一起作废。
+  const cleaned = forgetDismissedGrants(char, char.paragonGrantedPowerIds ?? []);
+  const powerSlots = dropGrantedPowers(cleaned.powerSlots, cleaned.paragonGrantedPowerIds ?? []);
   if (!path) {
-    return { ...char, paragonPathId: undefined, paragonGrantedPowerIds: [], powerSlots };
+    return { ...cleaned, paragonPathId: undefined, paragonGrantedPowerIds: [], powerSlots };
   }
   const auto = paragonAutoPowers(path, deps.relations, deps.powerById);
   const slots: PowerSlots = { ...powerSlots };
   const granted: string[] = [];
+  const suppressed = suppressedGrantedPowerIds(cleaned);
   for (const cat of PARAGON_SLOT_CATS) {
     const p = auto[cat];
     if (!p) continue;
     granted.push(p.id);
+    if (suppressed.has(p.id)) continue; // 玩家删过或正被专长替换：不要再自动塞回来
     const idx = powerSlotLevels(cat, char.level).indexOf("paragon");
     if (idx >= 0) slots[cat] = setPowerSlot(slots, cat, idx, p.id)[cat];
   }
-  return { ...char, paragonPathId: path.id, paragonGrantedPowerIds: granted, powerSlots: slots };
+  return { ...cleaned, paragonPathId: path.id, paragonGrantedPowerIds: granted, powerSlots: slots };
 }
 
 /**
@@ -277,7 +280,9 @@ export function syncParagonPowers(char: Character, powerById: Map<string, Entry>
   if (ids.length === 0) return char;
   const powerSlots: PowerSlots = { ...char.powerSlots };
   let changed = false;
+  const suppressed = suppressedGrantedPowerIds(char);
   for (const id of ids) {
+    if (suppressed.has(id)) continue; // 玩家亲手删掉 / 正被专长替换的典范威能不再被升级补回
     const p = powerById.get(id);
     if (!p) continue;
     const cat = powerSlotCatOf(p);

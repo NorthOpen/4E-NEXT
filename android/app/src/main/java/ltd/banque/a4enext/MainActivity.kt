@@ -55,8 +55,13 @@ class MainActivity : AppCompatActivity() {
         setupBackHandling()
 
         if (savedInstanceState == null) {
+            // 首屏 JS 在 onPageFinished 之前就会读存档（React 状态初始化）。桥的来源校验必须
+            // 从加载前就对自家资源放行，否则读取被拒 → 空列表 → 稍后自动保存用空白卡覆盖。
+            // 外部导航仍由 shouldOverrideUrlLoading 拦截，onPageStarted 还会按实际 URL 再校验一次。
+            bridge.pageIsOurs = true
             webView.loadUrl(WebViewSetup.START_URL)
         } else {
+            bridge.pageIsOurs = true
             webView.restoreState(savedInstanceState) ?: webView.loadUrl(WebViewSetup.START_URL)
         }
     }
@@ -77,22 +82,27 @@ class MainActivity : AppCompatActivity() {
         // 必须在 onCreate 里构造：registerForActivityResult 要求 Activity STARTED 之前注册。
         val filePicker = NativeFilePicker(this)
 
-        WebViewSetup.configure(
-            webView,
-            this,
-            WebViewSetup.assetLoader(this),
-            filePicker,
-        ) {
-            // onPageFinished 一定在主线程，这里读 url 是安全的。
-            // 把「当前页面确实是自家页面」这一判断固定下来给桥用——
-            // 桥方法跑在后台线程，不能自己去读 webView.url（见 AndroidBridge.fromApp）。
-            val url = webView.url
-            bridge.pageIsOurs = url != null && url.startsWith("https://" + WebViewSetup.ASSET_HOST + "/")
-            if (!bridge.pageIsOurs) {
-                android.util.Log.w("MainActivity", "页面加载完成但来源不是本应用页面：" + url)
-            }
-            runSmokeIfRequested()
+        val isOwnPage = { url: String? ->
+            url != null && url.startsWith("https://" + WebViewSetup.ASSET_HOST + "/")
         }
+        WebViewSetup.configure(
+            view = webView,
+            context = this,
+            assetLoader = WebViewSetup.assetLoader(this),
+            filePicker = filePicker,
+            onPageFinished = {
+                // onPageFinished 一定在主线程，这里读 url 是安全的。
+                // 把「当前页面确实是自家页面」这一判断固定下来给桥用——
+                // 桥方法跑在后台线程，不能自己去读 webView.url（见 AndroidBridge.fromApp）。
+                val url = webView.url
+                bridge.pageIsOurs = isOwnPage(url)
+                if (!bridge.pageIsOurs) {
+                    android.util.Log.w("MainActivity", "页面加载完成但来源不是本应用页面：" + url)
+                }
+                runSmokeIfRequested()
+            },
+            onPageStarted = { url -> bridge.pageIsOurs = isOwnPage(url) },
+        )
         WebViewSetup.applyEdgeToEdge(webView)
         WebViewSetup.injectShim(webView)
 

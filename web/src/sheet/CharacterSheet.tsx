@@ -5,11 +5,21 @@ import { FilledTextField, FilledSelect, SelectOption, TextButton, IconButton, Fi
 import { loadCategory, loadRelations } from "../data/loaders";
 import type { Entry } from "../data/types";
 import { FreeMarkToggle } from "./FreeMarkToggle";
-import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setPowerSlot, clearPowerSlot, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry, applyCharacterLevel, purchaseAbilities, syncAbilityScores } from "./character";
+import { type AbilityKey, type Character, ABILITY_LABELS, deriveStats, isHeavyArmor, resolveClassStats, parseClassDefenseSpec, CLASS_DEFENSE_ZH, type ClassDefenseKey, applyAbilityBonus, parseTrainedSkillCount, parseClassSkills, parseBuiltinTrainedSkills, cleanDisplayName, setFeatSlot, clearFeatSlot, setEquipmentSlot, clearEquipmentSlot, EQUIPMENT_SLOTS, equipUsedKey, type EquipSlotKind, buyPointsUsed, BUY_POINTS, DEFENSE_BONUS_SOURCES, parseRaceDefenses, SKILL_TABLE, ARMOR_PENALTY_SKILLS, armorPenaltyFor, zhName, type DefenseKey, type DefenseBonusSource, type SpeedMods, type SkillMods, type PowerSlots, grantedPowerCategory, grantedPowerSlot, type SlotLevel, type ClassStats, type RaceDefenseBonus, type DerivedStats, setRitualSlot, clearRitualSlot, customSum, emptyCustomBonuses, type CustomBonuses, type CustomEntry, isItemFree, toggleItemFree, isRitualFree, toggleRitualFreeId, PARAGON_SLOT_LEVELS, LEGENDARY_SLOT_LEVEL, type MoneyEntry, applyCharacterLevel, purchaseAbilities, syncAbilityScores } from "./character";
 import { uid } from "../lib/storage";
 import { LEVELS, levelFromXp, xpForLevel, clampAbilityScore, clampLevel, deriveAbilityScores, growthSummary, type AbilityGrowth } from "./leveling";
 import { powerSlotLevels, paragonPowerIds } from "./candidates";
-import { applyParagonPick, syncParagonPowers, forgetParagonGrant } from "./transitions";
+import { applyParagonPick, syncParagonPowers } from "./transitions";
+import {
+  clearPowerInSlot,
+  fillFeatReplacementInSlot,
+  forgetDismissedGrants,
+  placeGrantedPowers,
+  removeFeatSlotGrants,
+  selectPowerInSlot,
+  suppressedGrantedPowerIds,
+} from "./powerGrants";
+import { classFeatureSource, extractLevelTables, featureLevel, featureReachable, stripLevelTables } from "./classFeatures";
 import { buildPrereqCtx, checkPrereq } from "./prereq";
 import { raceAdjustments } from "./subrace";
 import { featGrantedPowers, featGrantedPowerSlot, featReplacementInfo } from "./featEffects";
@@ -27,7 +37,7 @@ import { standardWealthGp, STANDARD_SHOPPING_MIN_LEVEL, STANDARD_SHOPPING_MAX_LE
 import EntryCard, { formatPriceCp } from "./EntryCard";
 import PortraitFrame from "./PortraitFrame";
 import CombatPanels from "./CombatPanel";
-import { collectProficiencyTokens, collectProficiencySources, isProficient, featChoiceInfo, collectArmorTokens, collectShieldTokens, collectImplementGroups, armorProficient, type FeatOption, type ProfGroup } from "./proficiency";
+import { collectProficiencyTokens, collectProficiencySources, isProficient, featChoiceInfo, collectArmorTokens, collectShieldTokens, collectImplementGroups, armorProficient, hybridProfSourceName, type FeatOption, type ProfGroup } from "./proficiency";
 import { SmartHover } from "./SmartHover";
 import { WikiBody as WikiBodyBase } from "./WikiBody";
 import { collectClassSources, collectFeatSources } from "./combat-source";
@@ -1138,21 +1148,6 @@ const ESSENTIALS_CLASS_IDS = new Set([
   "法师（剑咏士） Wizard (Bladesinger)",
 ]);
 
-// 从特性标题提取前提等级：「N级：标题」→ N；无前缀的 1 级基础特性 → 1
-function featureLevel(title: string): number {
-  const m = title.trim().match(/^(\d+)级[：:]\s*/);
-  return m ? parseInt(m[1], 10) : 1;
-}
-
-
-
-// 职业特性是否在 `level` 级可用：无等级前缀（如「混职天赋选项」「原力守护者」）恒可用；
-// 带「X级：」前缀且 X ≤ level 才可用（体现逐级获得职业特性，如「5级：进阶用毒」）。
-const hasLevelPrefix = (title: string) => /^\d+级[：:]/.test(title.trim());
-function featureReachable(title: string, level: number): boolean {
-  return !hasLevelPrefix(title) || featureLevel(title) <= level;
-}
-
 // 特性正文中的「你选择一个额外专长：[[X]]或[[Y]]」二选一专长（如行刑者「多才防御」）。
 // 命中时渲染互斥 chip，选中即授予对应专长。
 interface FeatChoice { flavor?: string; feats: { target: string; label: string }[] }
@@ -1517,22 +1512,6 @@ function prose(b: string): string {
 // 把 [[中文 English]]/[[链接|别名]] 链接转为纯文本（取中文前缀或别名），用于无需悬浮预览的引言
 function plainWikiLinks(b: string): string {
   return b.replace(/\[\[([^\]|]+?)(?:\|([^\]]+))?\]\]/g, (_m, title: string, alias?: string) => alias ?? cnTitle(title.trim()));
-}
-
-// 提取该职业所有层级的层级表（英雄/典范/传奇，caption 含「层级」），供折叠到「具有下列职业特性」标题下方展示
-function extractLevelTables(src: string): string[] {
-  const out: string[] = [];
-  // 层级表的 <caption>…层级…</caption> 直接跟在 <table> 开头标签之后，才能从该表自身起始匹配，
-  // 避免从前一个无关 <table>（如「偷袭额外伤害」表）开始截取，把中间的英雄内容错当层级表。
-  const re = /<table[^>]*>\s*<caption>[^<]*层级[^<]*<\/caption>[\s\S]*?<\/table>/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(src))) out.push(m[0]);
-  return out;
-}
-
-// 从源码中剥离所有层级表及其相邻分隔线，避免其在原区块重复渲染
-function stripLevelTables(src: string): string {
-  return src.replace(/[ \t]*---[ \t]*\r?\n?<table[^>]*>\s*<caption>[^<]*层级[^<]*<\/caption>[\s\S]*?<\/table>[ \t]*(?:\r?\n---[ \t]*)?/g, "");
 }
 
 // 规则/指引触发词：某句含这些词即视为「规则文字」而非风味叙述
@@ -2870,7 +2849,7 @@ function classDisplaySections(src: string) {
   return {lore,flavor,extra};
 }
 
-export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, classes, magicSchools, panelIds, onAddPowers, onTrackClassPowers, onRemovePowers, onTrackClassFeats, onRemoveFeats, onTrackClassRituals, onRemoveClassRituals, featureOnly, domains }: {
+export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, lookup, classes, magicSchools, panelIds, onAddPowers, onTrackClassPowers, onRemovePowers, onTrackClassFeats, onRemoveFeats, onTrackClassRituals, onRemoveClassRituals, featureOnly, domains, dismissedPowerIds, grantsOnly }: {
   entry: Entry;
   detail: boolean;
   level: number;
@@ -2889,6 +2868,10 @@ export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, loo
   onRemoveClassRituals?: (ids: string[]) => void; // 特性选择变化时移除「不再赠送」的仪式
   featureOnly?: boolean; // 混职职业能力模式：仅渲染职业名 + 职业特性（隐藏该职业自己的 trait 与 lore，因已由合并块展示）
   domains?: Entry[]; // 全量领域条目（战争祭司「领域」选择用）
+  /** 玩家删掉 / 被专长替换掉的威能 id：自动补入不得把它们塞回面板（见 powerGrants.ts）。 */
+  dismissedPowerIds?: ReadonlySet<string>;
+  /** 只跑职业授予的同步逻辑，不渲染任何界面（职业面板没挂载时也保证授予只走这一份实现）。 */
+  grantsOnly?: boolean;
 }) {
   // 带层级表的职业（如黑暗卫士）：提取各层级表（英雄/典范/传奇），按层级插入到对应层级的第一个特性前，
   // 并从特性/lore 解析源中剥离，避免在原区块重复渲染
@@ -2904,7 +2887,8 @@ export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, loo
       }),
     [levelTables]
   );
-  const classSrc = useMemo(() => (levelTables.length ? stripLevelTables(entry.sourceText) : entry.sourceText), [levelTables, entry.sourceText]);
+  // 层级表剥离后才是「规则正文」：面板渲染与自动授予都只读这一份（见 sheet/classFeatures.ts）。
+  const classSrc = useMemo(() => classFeatureSource(entry), [entry]);
   // 带层级表的职业：典范/传奇层级是否生效，取决于所选典范之道/传奇天命与该职业是否相关。
   // 未选择对应条目时视为相关（显示该职业本层级的默认特性）；只有明确选了「无关」条目才隐藏该层级。
   // 没有层级表的职业不受影响（恒显示全部层级特性）。
@@ -3497,7 +3481,7 @@ export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, loo
       if (allGranted.length > 0) {
         // 首次挂载：记录为「职业授予」供更换职业移除，并把尚未进面板的已授予威能自动加入
         if (onTrackClassPowers) onTrackClassPowers(allGranted);
-        const missing = allGranted.filter((p) => !panelIds.has(p.id));
+        const missing = allGranted.filter((p) => !panelIds.has(p.id) && !dismissedPowerIds?.has(p.id));
         if (missing.length) onAddPowers(missing);
       }
       return;
@@ -3508,7 +3492,7 @@ export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, loo
     const curSet = new Set(allGranted.map((p) => p.id));
     const removed = [...prevSet].filter((id) => !curSet.has(id));
     if (removed.length && onRemovePowers) onRemovePowers(removed);
-    const newly = allGranted.filter((p) => !prevSet.has(p.id));
+    const newly = allGranted.filter((p) => !prevSet.has(p.id) && !dismissedPowerIds?.has(p.id));
     if (newly.length) onAddPowers(newly);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grantedKey]);
@@ -3550,6 +3534,10 @@ export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, loo
     if (newly.length && onTrackClassRituals) onTrackClassRituals(newly);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grantedRitualKey]);
+
+  // 这一个实例只做授予同步（职业面板没被当前布局渲染时的常驻实例），不需要输出任何界面。
+  // 放在所有 Hook 之后、渲染之前，Hooks 的调用顺序在各实例间保持一致。
+  if (grantsOnly) return null;
 
   if (detail) {
     return (
@@ -3944,10 +3932,13 @@ export function ClassFeatureBlock({ entry, detail, level, choices, onChoose, loo
 }
 
 // 典范/天命特性段列表：详细=特性块+完整威能卡；简洁=特性标题+威能compact行（威能仅供查看，不做管理）
-function FeatureSectionList({ sections, detail, fields, powerOf, panelIds, onAddPowers, level }: { sections: FeatureSection[]; detail: boolean; fields: Record<string, string>; powerOf: (id: string) => Entry | undefined; panelIds: Set<string>; onAddPowers: (powers: Entry[]) => void; level: number }) {
+function FeatureSectionList({ sections, detail, fields, powerOf, panelIds, onAddPowers, level, dismissedPowerIds }: { sections: FeatureSection[]; detail: boolean; fields: Record<string, string>; powerOf: (id: string) => Entry | undefined; panelIds: Set<string>; onAddPowers: (powers: Entry[]) => void; level: number; dismissedPowerIds?: ReadonlySet<string> }) {
   // 自动加入：选定典范/天命后其授予威能自动进面板（无需手动按钮）；待 powerMap 加载完成后亦会触发补入。
   // 仅加入当前等级已达标的小节威能（如典范 20 级每日威能在 20 级前不自动加入，避免提前拿到并无法移除）。
-  const missing = sections.filter((s) => s.powerRef && featureReachable(s.title, level)).map((s) => powerOf(s.powerRef!)).filter((p): p is Entry => !!p && !panelIds.has(p.id));
+  const missing = sections
+    .filter((s) => s.powerRef && featureReachable(s.title, level))
+    .map((s) => powerOf(s.powerRef!))
+    .filter((p): p is Entry => !!p && !panelIds.has(p.id) && !dismissedPowerIds?.has(p.id));
   const missingKey = missing.map((p) => p.id).sort().join("|");
   const prevMissing = useRef(missingKey);
   useEffect(() => {
@@ -4982,6 +4973,12 @@ export default function CharacterSheet({
   };
   // 组内顺序沿用设置页拖出来的 single 顺序；导引模式则完全按 onlyPanels 给出的顺序
   const singlePanelIds = guideIds ?? (activeGroup ? panelsInGroup(activeGroup, sheetLayout.single) : sheetLayout.single);
+  // 当前布局实际渲染的板块：职业面板没被渲染时需要一个常驻的授予同步实例（见 classGrantSync）。
+  const renderedPanelIdSet = new Set<SheetPanelId>(
+    layout === "double"
+      ? [...sheetLayout.double.top, ...sheetLayout.double.left, ...sheetLayout.double.right]
+      : singlePanelIds,
+  );
 
   // md-tabs 自己持有选中态，挂载后要把记住的分组同步过去。
   // 注意：程序化设置 activeTabIndex 同样会冒泡 change，所以必须先比对当前值，
@@ -5026,7 +5023,7 @@ export default function CharacterSheet({
   const [featChoicePicker, setFeatChoicePicker] = useState<null | { index: number; featName: string; label: string; options: FeatOption[]; weaponPool?: BaseWeapon[]; categories?: string[]; implementPool?: BaseImplement[]; implTier?: "basic" | "superior"; hybridGroups?: HybridTalentGroup[] }>(null);
   // 替换型专长（如「威能替换你的N级辅助威能」）：选择后弹面板询问将新威能填入哪个格子。
   // targetCat：被替换威能所在的槽位类别，弹窗只显示该类别相关栏位（无关栏位不出现）。
-  const [replacementPicker, setReplacementPicker] = useState<null | { index: number; newPowerId: string; hint: string; targetCat?: keyof PowerSlots }>(null);
+  const [replacementPicker, setReplacementPicker] = useState<null | { index: number; newPowerId: string; oldPowerId?: string; hint: string; targetCat?: keyof PowerSlots }>(null);
   const [equipPicker, setEquipPicker] = useState<null | { kind: EquipSlotKind; index: number }>(null);
   // 冒险装备槽选择器：从数据库(冒险装备目录)挑选，选中后回填名称 + 价格
   const [advPicker, setAdvPicker] = useState<number | null>(null);
@@ -5408,10 +5405,13 @@ export default function CharacterSheet({
       if (!old) return p;
       let slotOld: string | undefined;
       let powerSlots = p.powerSlots;
+      let base = p;
       let equipPatch: Partial<Character> = {};
       if (pick.kind === "power") {
         slotOld = p.powerSlots[pick.cat][pick.index];
-        powerSlots = setPowerSlot(powerSlots, pick.cat, pick.index, old);
+        // 与选择器同源：储备交换也走删除墓碑 / 显式选回的裁决。
+        base = selectPowerInSlot(p, pick.cat, pick.index, old);
+        powerSlots = base.powerSlots;
       } else {
         const arr = equipSlotsOf(p, pick.ekind);
         slotOld = arr[pick.index];
@@ -5419,7 +5419,7 @@ export default function CharacterSheet({
       }
       const nextReserve = reserve.map((s, i) => (i === reserveIndex ? (slotOld ?? "") : s));
       const ppRec = pick.kind === "power" && pick.cat === "atWill" ? hybridPowerPoints({ classId: p.classId, classId2: p.classId2, powerSlots }, resolveClassId, resolvePowerId) : undefined;
-      return { ...p, ...equipPatch, spellbook: pick.kind === "power" ? nextReserve : p.spellbook, backpack: pick.kind === "equip" ? nextReserve : p.backpack, powerSlots, ...(ppRec !== undefined ? { powerPoints: ppRec } : {}) };
+      return { ...base, ...equipPatch, spellbook: pick.kind === "power" ? nextReserve : base.spellbook, backpack: pick.kind === "equip" ? nextReserve : base.backpack, powerSlots, ...(ppRec !== undefined ? { powerPoints: ppRec } : {}) };
     });
     setSwapPicker(null);
   }
@@ -5428,10 +5428,13 @@ export default function CharacterSheet({
     setChar((p) => {
       let slotOld: string | undefined;
       let powerSlots = p.powerSlots;
+      let base = p;
       let equipPatch: Partial<Character> = {};
       if (pick.kind === "power") {
         slotOld = p.powerSlots[pick.cat][pick.index];
-        powerSlots = clearPowerSlot(powerSlots, pick.cat, pick.index);
+        // 收入储备 = 从面板移除：自动授予同样不得把它在刷新后补回来。
+        base = clearPowerInSlot(p, pick.cat, pick.index);
+        powerSlots = base.powerSlots;
       } else {
         const arr = equipSlotsOf(p, pick.ekind);
         slotOld = arr[pick.index];
@@ -5441,7 +5444,7 @@ export default function CharacterSheet({
       const reserve = pick.kind === "power" ? p.spellbook : p.backpack;
       const emptyIdx = reserve.findIndex((s) => !s);
       const nextReserve = emptyIdx >= 0 ? reserve.map((s, i) => (i === emptyIdx ? slotOld : s)) : [...reserve, slotOld];
-      return { ...p, ...equipPatch, spellbook: pick.kind === "power" ? nextReserve : p.spellbook, backpack: pick.kind === "equip" ? nextReserve : p.backpack, powerSlots };
+      return { ...base, ...equipPatch, spellbook: pick.kind === "power" ? nextReserve : base.spellbook, backpack: pick.kind === "equip" ? nextReserve : base.backpack, powerSlots };
     });
     setSwapPicker(null);
   }
@@ -5823,6 +5826,12 @@ export default function CharacterSheet({
         featNames: [...char.featSlots.map((id) => featMap.get(id)?.name ?? ""), ...grantedFeatNameList],
         featChoices: featChoicesList,
       });
+      // 混职时两个职业在总览里合并成一条「混职：A / B」来源（护甲取交集）；下面按职业来源追加修正时用它定位
+      const classSourceName = classEntry
+        ? classEntry2
+          ? hybridProfSourceName(cleanDisplayName(classEntry.name), cleanDisplayName(classEntry2.name))
+          : cleanDisplayName(classEntry.name)
+        : "";
       // 射手督军：失去链甲/轻盾擅长，获得军用远程武器擅长 → 调整擅长总览
       if (archerWarlordOn) {
         for (const src of sources) {
@@ -5830,19 +5839,19 @@ export default function CharacterSheet({
             if (g.cat === "防具") g.items = g.items.filter((it) => !it.includes("链甲") && !it.includes("轻盾"));
           }
         }
-        const cls = sources.find((s) => classEntry && s.source === cleanDisplayName(classEntry.name));
+        const cls = sources.find((s) => classEntry && s.source === classSourceName);
         if (cls) {
           const wp = cls.groups.find((g) => g.cat === "武器");
           if (wp) { if (!wp.items.includes("军用远程")) wp.items.push("军用远程"); }
           else cls.groups.push({ cat: "武器", items: ["军用远程"] });
         } else {
-          sources.push({ source: classEntry ? cleanDisplayName(classEntry.name) : "职业", groups: [{ cat: "武器", items: ["军用远程"] }] });
+          sources.push({ source: classSourceName || "职业", groups: [{ cat: "武器", items: ["军用远程"] }] });
         }
       }
       // 前线领袖：获得重盾擅长 → 在职业来源的防具组加入重盾
       if (frontLineLeaderOn) {
-        const cls2 = sources.find((s) => classEntry && s.source === cleanDisplayName(classEntry.name))
-          ?? (classEntry ? (() => { const n = { source: cleanDisplayName(classEntry.name), groups: [] as ProfGroup[] }; sources.push(n); return n; })() : undefined);
+        const cls2 = sources.find((s) => classEntry && s.source === classSourceName)
+          ?? (classEntry ? (() => { const n = { source: classSourceName, groups: [] as ProfGroup[] }; sources.push(n); return n; })() : undefined);
         if (cls2) {
           const ar = cls2.groups.find((g) => g.cat === "防具");
           if (ar) { if (!ar.items.includes("重盾")) ar.items.push("重盾"); }
@@ -5851,8 +5860,8 @@ export default function CharacterSheet({
       }
       // 符文牧师「符文艺术」：愤怒之锤→军用锤/军用硬头锤；平静之刃→军用重刃 → 加入职业来源的武器组
       if (runeWrathful || runeSerene) {
-        const addWeapon = sources.find((s) => classEntry && s.source === cleanDisplayName(classEntry.name))
-          ?? (classEntry ? (() => { const n = { source: cleanDisplayName(classEntry.name), groups: [] as ProfGroup[] }; sources.push(n); return n; })() : undefined);
+        const addWeapon = sources.find((s) => classEntry && s.source === classSourceName)
+          ?? (classEntry ? (() => { const n = { source: classSourceName, groups: [] as ProfGroup[] }; sources.push(n); return n; })() : undefined);
         if (addWeapon) {
           let wp = addWeapon.groups.find((g) => g.cat === "武器");
           if (!wp) { wp = { cat: "武器", items: [] }; addWeapon.groups.push(wp); }
@@ -6163,26 +6172,19 @@ export default function CharacterSheet({
     for (const c of SLOT_CATS) for (const id of char.powerSlots[c.key]) if (id) set.add(id);
     return set;
   }, [char.powerSlots]);
+  // 自动补入不得碰的 id：玩家删掉的 + 正被替换型专长接管的旧威能（见 sheet/powerGrants.ts）。
+  const dismissedPowerIds = useMemo(
+    () => suppressedGrantedPowerIds(char),
+    [char.dismissedGrantedPowerIds, char.featReplacedPowerIds],
+  );
   // 把特性授予的威能加入威能面板：优先按威能名尾缀（攻击N/辅助N）归类，否则按 grantedPowerCategory
   // 落入对应空位（无空位则顺延追加一格，避免威能丢失）。种族/职业/专长赠送威能均遵守此规则。
-  function onAddPowers(powers: Entry[]) {
-    setChar((p) => {
-      const slots = { ...p.powerSlots };
-      const used = new Set<string>();
-      for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
-      for (const pw of powers) {
-        if (!pw || used.has(pw.id)) continue;
-        const cat = grantedPowerSlot(pw.usage, pw.powerKind, pw.name);
-        if (!cat) continue;
-        const arr = [...slots[cat]];
-        const idx = arr.findIndex((x) => !x);
-        if (idx >= 0) arr[idx] = pw.id;
-        else arr.push(pw.id);
-        slots[cat] = arr;
-        used.add(pw.id);
-      }
-      return { ...p, powerSlots: slots };
-    });
+  // explicit=true 表示玩家亲手点选（如种族/主题的可选威能）：可以解除此前的删除墓碑；
+  // 自动补入（explicit 省略）必须绕过玩家删掉 / 被专长替换的威能。
+  function onAddPowers(powers: Entry[], explicit = false) {
+    setChar((p) =>
+      placeGrantedPowers(p, powers, (pw) => grantedPowerSlot(pw.usage, pw.powerKind, pw.name), { explicit }),
+    );
   }
 
   // 记录「职业授予威能」id（不加入面板）：更换职业时据此从威能面板移除
@@ -6217,7 +6219,7 @@ export default function CharacterSheet({
       onRemoveClassPowers([power.id]);
       setChar((p) => ({ ...p, raceGrantedPowerIds: (p.raceGrantedPowerIds ?? []).filter((id) => id !== power.id) }));
     } else {
-      onAddPowers([power]);
+      onAddPowers([power], true);
       setChar((p) => ({ ...p, raceGrantedPowerIds: Array.from(new Set([...(p.raceGrantedPowerIds ?? []), power.id])) }));
     }
   };
@@ -6231,20 +6233,10 @@ export default function CharacterSheet({
       const gone = new Set(p.themeGrantedPowerIds ?? []);
       const slots = { ...p.powerSlots };
       for (const c of SLOT_CATS) slots[c.key] = slots[c.key].map((id) => (id && gone.has(id) ? "" : id));
-      const used = new Set<string>();
-      for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
-      for (const pw of auto) {
-        if (used.has(pw.id)) continue;
-        const cat = grantedPowerSlot(pw.usage, pw.powerKind, pw.name);
-        if (!cat) continue;
-        const arr = [...slots[cat]];
-        const idx = arr.findIndex((x) => !x);
-        if (idx >= 0) arr[idx] = pw.id;
-        else arr.push(pw.id);
-        slots[cat] = arr;
-        used.add(pw.id);
-      }
-      return { ...p, powerSlots: slots, themeId, themeGrantedPowerIds: auto.map((x) => x.id) };
+      // 换主题：旧主题的删除墓碑作废；新起始威能走统一落位（仍会尊重玩家当前主题下已做的删除）。
+      const base = forgetDismissedGrants({ ...p, powerSlots: slots }, gone);
+      const placed = placeGrantedPowers(base, auto, (pw) => grantedPowerSlot(pw.usage, pw.powerKind, pw.name));
+      return { ...placed, themeId, themeGrantedPowerIds: auto.map((x) => x.id) };
     });
   };
   // 清除主题：移除该主题已加入面板的全部威能
@@ -6253,7 +6245,7 @@ export default function CharacterSheet({
       const gone = new Set(p.themeGrantedPowerIds ?? []);
       const slots = { ...p.powerSlots };
       for (const c of SLOT_CATS) slots[c.key] = slots[c.key].map((id) => (id && gone.has(id) ? "" : id));
-      return { ...p, powerSlots: slots, themeId: undefined, themeGrantedPowerIds: [] };
+      return { ...forgetDismissedGrants({ ...p, powerSlots: slots }, gone), themeId: undefined, themeGrantedPowerIds: [] };
     });
   };
   // 主题可选威能（及多选起始威能）：参照种族辅助威能，点选加入面板、再次点选择移除
@@ -6263,7 +6255,7 @@ export default function CharacterSheet({
       onRemoveClassPowers([power.id]);
       setChar((p) => ({ ...p, themeGrantedPowerIds: (p.themeGrantedPowerIds ?? []).filter((id) => id !== power.id) }));
     } else {
-      onAddPowers([power]);
+      onAddPowers([power], true);
       setChar((p) => ({ ...p, themeGrantedPowerIds: Array.from(new Set([...(p.themeGrantedPowerIds ?? []), power.id])) }));
     }
   };
@@ -6300,19 +6292,11 @@ export default function CharacterSheet({
       if (clearIds.size > 0) {
         for (const c of SLOT_CATS) slots[c.key] = slots[c.key].map((id) => (id && clearIds.has(id) ? "" : id));
       }
-      const used = new Set<string>();
-      for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
-      for (const pw of newRace) {
-        if (used.has(pw.id)) continue;
-        const cat = grantedPowerCategory(pw.usage, pw.powerKind);
-        if (!cat) continue;
-        const arr = [...slots[cat]];
-        const idx = arr.findIndex((x) => !x);
-        if (idx >= 0) arr[idx] = pw.id;
-        else arr.push(pw.id);
-        slots[cat] = arr;
-        used.add(pw.id);
-      }
+      // 换种族：旧种族的删除墓碑一并作废；亚种/替代特性切换则保留（玩家删掉的仍按住不放）。
+      const base = raceChanged
+        ? forgetDismissedGrants({ ...p, powerSlots: slots }, [...oldAuto, ...oldManual])
+        : { ...p, powerSlots: slots };
+      const placed = placeGrantedPowers(base, newRace, (pw) => grantedPowerCategory(pw.usage, pw.powerKind) ?? "special");
       const skills = adjustments.skills ?? parseRaceAutofill(raceEntry?.sourceText ?? "").skills;
       const sm = { ...p.skillMods };
       for (const s of SKILL_TABLE) {
@@ -6323,7 +6307,7 @@ export default function CharacterSheet({
       // 注意：语言不在这里重填。这段逻辑会在数据回填（raceEntry 从无到有）、亚种增益变化等
       // 非用户操作时重跑，顺手写语言会把玩家自己编辑的内容覆盖掉（表现就是「切档后语言没了」）。
       // 语言槽只在玩家「真的换了种族」时由 onSelect 里按种族默认值重填。
-      return { ...p, powerSlots: slots, skillMods: sm, raceAutoGrantedPowerIds: [...newIds], raceGrantedPowerIds: Array.from(new Set([...keepManual, ...newIds])) };
+      return { ...placed, skillMods: sm, raceAutoGrantedPowerIds: [...newIds], raceGrantedPowerIds: Array.from(new Set([...keepManual, ...newIds])) };
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [raceEntry, powerMap, resolveThemeRef, char.raceSwaps, char.subraceBenefits, subraceBenefitByBase, char.raceElementalSoul, char.raceChoices]);
@@ -6368,37 +6352,13 @@ export default function CharacterSheet({
   const addFeatGrantedPowers = (idx: number, feat: Entry, powers: Entry[]) => {
     if (!powers || powers.length === 0) return;
     setChar((p) => {
-      const slots = { ...p.powerSlots };
-      const used = new Set<string>();
-      for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
-      for (const pw of powers) {
-        if (!pw || used.has(pw.id)) continue;
-        const cat = featGrantedPowerSlot(feat, pw);
-        if (!cat) continue;
-        const arr = [...slots[cat]];
-        const i = arr.findIndex((x) => !x);
-        if (i >= 0) arr[i] = pw.id;
-        else arr.push(pw.id);
-        slots[cat] = arr;
-        used.add(pw.id);
-      }
-      return { ...p, powerSlots: slots, featGrantedPowerIds: { ...p.featGrantedPowerIds, [idx]: powers.map((x) => x.id) } };
+      const placed = placeGrantedPowers(p, powers, (pw) => featGrantedPowerSlot(feat, pw));
+      return { ...placed, featGrantedPowerIds: { ...placed.featGrantedPowerIds, [idx]: powers.map((x) => x.id) } };
     });
   };
   // 清空/更换专长：把该槽位赠送的威能从面板移除，并清除记录
   const removeFeatGrantedPowers = (idx: number) => {
-    setChar((p) => {
-      const prevIds = p.featGrantedPowerIds?.[idx] ?? [];
-      if (prevIds.length === 0) return p;
-      const idSet = new Set(prevIds);
-      const slots = { ...p.powerSlots };
-      for (const c of SLOT_CATS) {
-        slots[c.key] = slots[c.key].map((id) => (id && idSet.has(id) ? "" : id));
-      }
-      const featGrantedPowerIds = { ...p.featGrantedPowerIds };
-      delete featGrantedPowerIds[idx];
-      return { ...p, powerSlots: slots, featGrantedPowerIds };
-    });
+    setChar((p) => removeFeatSlotGrants(p, idx));
   };
   // 选择型专长选定选项：记录到 featChoices，并为混职天赋选项落地「赠送威能」（清除旧选项的旧威能）
   const handleFeatChoice = (item: string) => {
@@ -6428,11 +6388,8 @@ export default function CharacterSheet({
   };
   // 替换型专长：用户选定格子后，把新威能填入该槽位并记录
   const fillFeatReplacementSlot = (idx: number, newPowerId: string, cat: keyof PowerSlots, index: number) => {
-    setChar((p) => ({
-      ...p,
-      powerSlots: setPowerSlot(p.powerSlots, cat, index, newPowerId),
-      featGrantedPowerIds: { ...p.featGrantedPowerIds, [idx]: [newPowerId] },
-    }));
+    const oldPowerId = replacementPicker?.index === idx ? replacementPicker.oldPowerId : undefined;
+    setChar((p) => fillFeatReplacementInSlot(p, idx, newPowerId, cat, index, oldPowerId));
     setReplacementPicker(null);
   };
   // 替换型专长弹窗的格子列表：威能面板全部类别 × 槽位（含空位与等级标签）
@@ -7410,19 +7367,20 @@ export default function CharacterSheet({
       if (!id) return;
       const f = featMap.get(id);
       if (!f || featReplacementInfo(f, wikiLookup)) return;
-      const granted = featGrantedPowers(f, wikiLookup).filter((p) => !panelIds.has(p.id));
+      const granted = featGrantedPowers(f, wikiLookup).filter((p) => !panelIds.has(p.id) && !dismissedPowerIds.has(p.id));
       if (granted.length) missingByIdx.push({ idx, feat: f, powers: granted });
     });
     if (missingByIdx.length === 0) return;
     setChar((p) => {
       let slots = p.powerSlots;
       const featGrantedPowerIds = { ...p.featGrantedPowerIds };
+      const dismissed = new Set(p.dismissedGrantedPowerIds ?? []);
       for (const { idx, feat, powers } of missingByIdx) {
         const used = new Set<string>();
         for (const c of SLOT_CATS) for (const id of slots[c.key]) if (id) used.add(id);
         const added: string[] = [];
         for (const pw of powers) {
-          if (!pw || used.has(pw.id)) continue;
+          if (!pw || used.has(pw.id) || dismissed.has(pw.id)) continue;
           const cat = featGrantedPowerSlot(feat, pw);
           if (!cat) continue;
           const arr = [...slots[cat]];
@@ -7439,56 +7397,11 @@ export default function CharacterSheet({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feats, powers]);
-  // 职业特性赠送威能的兜底扫描：常规自动授予由「职业能力」板块在挂载时完成，
-  // 但板块是条件渲染的（手机端一屏一组 / 导引只渲染部分板块 / 自定义布局可移除板块），
-  // 板块没渲染过时，特性赠送的威能（如混职炽念使「炽念汹涌（混职）」）就永远不会进面板，也没有手动补入按钮。
-  // 这里在数据就绪后兜底补一次：只处理无选择、无替代、无子小节的普通特性（与板块内授予规则一致），
-  // 只补缺失、不主动移除，避免与板块内随选择增删的逻辑打架。换职业/升级后重扫。
-  const classGrantScanned = useRef("");
-  useEffect(() => {
-    const scanKey = (char.classId ?? "") + "|" + (char.classId2 ?? "") + "|" + char.hybrid + "|" + char.level;
-    if (classGrantScanned.current === scanKey) return;
-    if (!powers.length || !classEntry) return;
-    classGrantScanned.current = scanKey;
-    const missing: Entry[] = [];
-    const push = (e?: Entry) => {
-      if (e && e.category === "power" && !panelIds.has(e.id) && !missing.some((x) => x.id === e.id)) missing.push(e);
-    };
-    for (const ce of [classEntry, classEntry2]) {
-      if (!ce) continue;
-      const html = classFeaturesHtml(ce.sourceText);
-      if (!html) continue;
-      const p = parseFeatureSections(html);
-      const groups = detectReplacementGroups(p.sections);
-      const skip = new Set<string>();
-      groups.forEach((g, bt) => { skip.add(bt); g.alts.forEach((a) => skip.add(a.title)); });
-      for (const s of p.sections) {
-        const body = s.body ?? "";
-        if (skip.has(s.title)) continue;                                  // 替代组：由板块按所选授予
-        if (/^!!\s/m.test(body)) continue;                                // 带子小节（季节/领域等）：由板块特殊处理
-        if (/^当你选择(?:该|此)职业特性时/.test(body)) continue;            // 开关型：未开启不授予
-        if (cnTitle(s.title).startsWith("额外")) continue;                 // 「额外…」单选：按所选授予
-        if (parseReplacementPairs(body)) continue;                        // 多替换组：按所选授予
-        if (parseClassFeatureOptions(body).selectable) continue;          // 选择型：按所选授予
-        const lvM = /^(\d+)级[：:]/.exec(s.title);
-        if (lvM && char.level < parseInt(lvM[1], 10)) continue;           // 标题「N级：」门槛
-        const gates = levelGatedWikiLinks(body);
-        const cond = conditionalGrantLinks(body);
-        for (const t of wikiLinkTargets(body)) {
-          if (cond.has(t)) continue;
-          const g = gates.get(t);
-          if (g !== undefined && char.level < g) continue;
-          push(wikiLookup(t));
-        }
-        // 正文以 {{威能}} 模板引用自身威能：默认取第一个；明确「获得下列N个威能」才取全部（与板块一致）
-        const grantAll = /获得(下列|以下|这些)[^。！？\n]{0,20}?(威能|能力|奥义)/.test(body);
-        const refs = grantAll ? (s.powerRefs && s.powerRefs.length ? s.powerRefs : s.powerRef ? [s.powerRef] : []) : s.powerRef ? [s.powerRef] : [];
-        for (const r of refs) push(wikiLookup(r));
-      }
-    }
-    if (missing.length) onAddClassPowers(missing);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [powers, classEntry, classEntry2, char.classId, char.classId2, char.hybrid, char.level]);
+  // 职业特性赠送威能不再有第二套「兜底扫描」。
+  // 原先这里在职业面板没挂载时按原始 sourceText 重扫全部小节：层级表未剥离，10 级杀手因此把
+  // 「杀手典范层级」表里 16 级的[[无畏推进 Relentless Advance]]当成 10 级辅助威能自动塞进面板。
+  // 现在改由常驻的 ClassFeatureBlock(grantsOnly) 负责授予同步 —— 与职业面板同一份解析、同一套选择、
+  // 同一道等级门控；面板是否渲染不再影响规则计算（见渲染处 class-grant-sync）。
   const raceCol = (
     <section className="block" data-guide="race-traits">
         <div className="block-head">
@@ -7838,10 +7751,10 @@ export default function CharacterSheet({
         {classEntry ? (
           <>
             {char.hybrid && classEntry2 && <HybridAbilityBlock entry={classEntry} entry2={classEntry2} detail={classFeatDetail} />}
-            <ClassFeatureBlock key={classEntry.id} entry={classEntry} detail={classFeatDetail} level={char.level} choices={char.classFeatureChoices} onChoose={setClassFeatureChoice} lookup={wikiLookup} classes={classes} magicSchools={magicSchools} panelIds={panelIds} onAddPowers={onAddClassPowers} onTrackClassPowers={trackClassPowers} onRemovePowers={onRemoveClassPowers} onTrackClassFeats={trackClassFeats} onRemoveFeats={onRemoveClassFeats} onTrackClassRituals={trackClassRituals} onRemoveClassRituals={onRemoveClassRituals} featureOnly={char.hybrid} domains={domains} />
+            <ClassFeatureBlock key={classEntry.id} entry={classEntry} detail={classFeatDetail} level={char.level} choices={char.classFeatureChoices} onChoose={setClassFeatureChoice} lookup={wikiLookup} classes={classes} magicSchools={magicSchools} panelIds={panelIds} onAddPowers={onAddClassPowers} onTrackClassPowers={trackClassPowers} onRemovePowers={onRemoveClassPowers} onTrackClassFeats={trackClassFeats} onRemoveFeats={onRemoveClassFeats} onTrackClassRituals={trackClassRituals} onRemoveClassRituals={onRemoveClassRituals} featureOnly={char.hybrid} domains={domains} dismissedPowerIds={dismissedPowerIds} />
             {classEntry2 && (
               <div className="hy-class-feat-sep">
-                <ClassFeatureBlock key={classEntry2.id} entry={classEntry2} detail={classFeatDetail} level={char.level} choices={char.classFeatureChoices} onChoose={setClassFeatureChoice} lookup={wikiLookup} classes={classes} magicSchools={magicSchools} panelIds={panelIds} onAddPowers={onAddClassPowers} onTrackClassPowers={trackClassPowers} onRemovePowers={onRemoveClassPowers} onTrackClassFeats={trackClassFeats} onRemoveFeats={onRemoveClassFeats} onTrackClassRituals={trackClassRituals} onRemoveClassRituals={onRemoveClassRituals} featureOnly={char.hybrid} domains={domains} />
+                <ClassFeatureBlock key={classEntry2.id} entry={classEntry2} detail={classFeatDetail} level={char.level} choices={char.classFeatureChoices} onChoose={setClassFeatureChoice} lookup={wikiLookup} classes={classes} magicSchools={magicSchools} panelIds={panelIds} onAddPowers={onAddClassPowers} onTrackClassPowers={trackClassPowers} onRemovePowers={onRemoveClassPowers} onTrackClassFeats={trackClassFeats} onRemoveFeats={onRemoveClassFeats} onTrackClassRituals={trackClassRituals} onRemoveClassRituals={onRemoveClassRituals} featureOnly={char.hybrid} domains={domains} dismissedPowerIds={dismissedPowerIds} />
               </div>
             )}
           </>
@@ -7894,7 +7807,7 @@ export default function CharacterSheet({
                 <>
                   {pathParse.hasTitle && <div className="pf-entry-title">{cleanDisplayName(paragonPathEntry.name)}</div>}
                   {pathDetail && pathParse.intro && <div className="pf-intro" dangerouslySetInnerHTML={safeHtml(wikiToHtml(pathParse.intro, paragonPathEntry.fields))} />}
-                  <FeatureSectionList sections={pathSections} detail={pathDetail} fields={paragonPathEntry.fields} powerOf={(id) => powerMap.get(id)} panelIds={panelIds} onAddPowers={onAddPowers} level={char.level} />
+                  <FeatureSectionList sections={pathSections} detail={pathDetail} fields={paragonPathEntry.fields} powerOf={(id) => powerMap.get(id)} panelIds={panelIds} onAddPowers={onAddPowers} level={char.level} dismissedPowerIds={dismissedPowerIds} />
                 </>
               ) : (
                 <pre className="feature-text">{stripWiki(paragonPathEntry.sourceText)}</pre>
@@ -7921,7 +7834,7 @@ export default function CharacterSheet({
                 <>
                   {destinyParse.hasTitle && <div className="pf-entry-title">{cleanDisplayName(epicDestinyEntry.name)}</div>}
                   {destinyDetail && destinyParse.intro && <div className="pf-intro" dangerouslySetInnerHTML={safeHtml(wikiToHtml(destinyParse.intro, epicDestinyEntry.fields))} />}
-                  <FeatureSectionList sections={destinyParse.sections} detail={destinyDetail} fields={epicDestinyEntry.fields} powerOf={(id) => powerMap.get(id)} panelIds={panelIds} onAddPowers={onAddPowers} level={char.level} />
+                  <FeatureSectionList sections={destinyParse.sections} detail={destinyDetail} fields={epicDestinyEntry.fields} powerOf={(id) => powerMap.get(id)} panelIds={panelIds} onAddPowers={onAddPowers} level={char.level} dismissedPowerIds={dismissedPowerIds} />
                 </>
               ) : (
                 <pre className="feature-text">{stripWiki(epicDestinyEntry.sourceText)}</pre>
@@ -8096,7 +8009,7 @@ export default function CharacterSheet({
                           <span className="cr-dot" style={{ background: cat.key === "utility" || cat.key === "special" ? (p.usage === "at-will" ? POWER_COLORS.atWill : p.usage === "encounter" ? POWER_COLORS.encounter : p.usage === "daily" ? POWER_COLORS.daily : POWER_COLORS.utility) : cat.color }} />
                           <span className="cr-name">{p.name}{p.nameEn ? " " + p.nameEn : ""}</span>
                           <span className="cr-sub">L{p.level}{p.usageZh ? " · " + p.usageZh : ""}</span>
-                          <IconButton className="slot-x" title={isPowerUsed(cat.key, i) || slotMode ? "锁定" : "清空槽位"} aria-label="清空槽位" onClick={(e) => { e.stopPropagation(); if (slotMode || isPowerUsed(cat.key, i)) return; setChar((c) => ({ ...c, powerSlots: clearPowerSlot(c.powerSlots, cat.key, i) })); }}><span className="material-symbols-outlined">close</span></IconButton>
+                          <IconButton className="slot-x" title={isPowerUsed(cat.key, i) || slotMode ? "锁定" : "清空槽位"} aria-label="清空槽位" onClick={(e) => { e.stopPropagation(); if (slotMode || isPowerUsed(cat.key, i)) return; setChar((c) => clearPowerInSlot(c, cat.key, i)); }}><span className="material-symbols-outlined">close</span></IconButton>
                         </SmartHover>
                       );
                     }
@@ -8755,7 +8668,7 @@ export default function CharacterSheet({
                       <span className="cr-dot" style={{ background: FEAT_COLOR }} />
                       <span className="cr-name">{f.name}：</span>
                       <span className="cr-sub">{compactFeatText(f)}</span>
-                      <IconButton className="slot-x" title="清空槽位" aria-label="清空槽位" onClick={(e) => { e.stopPropagation(); setChar((c) => ({ ...c, featSlots: clearFeatSlot(c.featSlots, i) })); }}><span className="material-symbols-outlined">close</span></IconButton>
+                      <IconButton className="slot-x" title="清空槽位" aria-label="清空槽位" onClick={(e) => { e.stopPropagation(); setChar((c) => { const next = removeFeatSlotGrants(c, i); const featChoices = { ...next.featChoices }; delete featChoices[i]; return { ...next, featSlots: clearFeatSlot(next.featSlots, i), featChoices }; }); }}><span className="material-symbols-outlined">close</span></IconButton>
                     </SmartHover>
                   );
                 }
@@ -8808,8 +8721,42 @@ export default function CharacterSheet({
   };
   const panelNode = (id: SheetPanelId) => <Fragment key={id}>{panelNodes[id]}</Fragment>;
 
+  // 职业特性的授予同步只能有一份实现（ClassFeatureBlock）。手机端分组、导引 onlyPanels、自定义布局都可能
+  // 不渲染职业面板；此时挂一个「只跑 Hook / 不渲染界面」的常驻实例，保证自动授予和职业面板看到的是同一套
+  // 解析（含层级表剥离与等级门控），而不是另写一份按原始 sourceText 的兜底扫描。
+  const classGrantSync = !renderedPanelIdSet.has("class") ? (
+    <div hidden aria-hidden="true" data-class-grant-sync>
+      {[classEntry, classEntry2].filter((e): e is Entry => !!e).map((e) => (
+        <ClassFeatureBlock
+          key={"grant-sync-" + e.id}
+          entry={e}
+          detail={false}
+          level={char.level}
+          choices={char.classFeatureChoices}
+          onChoose={setClassFeatureChoice}
+          lookup={wikiLookup}
+          classes={classes}
+          magicSchools={magicSchools}
+          panelIds={panelIds}
+          onAddPowers={onAddClassPowers}
+          onTrackClassPowers={trackClassPowers}
+          onRemovePowers={onRemoveClassPowers}
+          onTrackClassFeats={trackClassFeats}
+          onRemoveFeats={onRemoveClassFeats}
+          onTrackClassRituals={trackClassRituals}
+          onRemoveClassRituals={onRemoveClassRituals}
+          featureOnly={char.hybrid}
+          domains={domains}
+          dismissedPowerIds={dismissedPowerIds}
+          grantsOnly
+        />
+      ))}
+    </div>
+  ) : null;
+
 return (
     <div className="sheet">
+      {classGrantSync}
       {layout === "double" ? (
         <div className="layout-double">
           {sheetLayout.double.top.length > 0 && (
@@ -8853,13 +8800,15 @@ return (
           selectedIds={[char.classId, char.classId2].filter((x): x is string => !!x)}
           onSelect={(ids, isHybrid) => setChar((p) => {
             // 更换职业：移除旧职业授予的威能（随职业走），并清空记录
-            const gone = new Set(p.classGrantedPowerIds ?? []);
-            const slots = { ...p.powerSlots };
+            // 旧职业产生的删除墓碑一并作废，新职业重新获得同 id 的威能时不受旧职业的删除影响。
+            const base = forgetDismissedGrants(p, p.classGrantedPowerIds ?? []);
+            const gone = new Set(base.classGrantedPowerIds ?? []);
+            const slots = { ...base.powerSlots };
             for (const c of SLOT_CATS) {
               slots[c.key] = slots[c.key].map((id) => (id && gone.has(id) ? "" : id));
             }
             return {
-              ...p,
+              ...base,
               hybrid: isHybrid,
               classId: ids[0],
               classId2: ids[1],
@@ -8871,7 +8820,7 @@ return (
               // 换职业后旧的混职防御选择不再适用：清空，按新职业的第一项选项重新计算
               hybridDefenseChoices: {},
               powerSlots: slots,
-              powerPoints: hybridPowerPoints({ classId: ids[0], classId2: ids[1], powerSlots: slots }, resolveClassId, resolvePowerId) ?? psionicPowerPoints(ids[0], p.level) ?? p.powerPoints,
+              powerPoints: hybridPowerPoints({ classId: ids[0], classId2: ids[1], powerSlots: slots }, resolveClassId, resolvePowerId) ?? psionicPowerPoints(ids[0], base.level) ?? base.powerPoints,
             };
           })}
           onClose={() => setPicker(null)}
@@ -8890,12 +8839,14 @@ return (
             // 换种族时按新种族的默认语言重填语言槽（这是用户主动换种族，覆盖是有意的）
             const seeded = parseRaceAutofill((baseRace ?? race)?.sourceText ?? "").languages;
             const languages = seeded.length ? seeded : [""];
+            // 旧种族产生的删除墓碑随种族一起作废（新种族重新授予同 id 时按新来源处理）。
+            const baseChar = forgetDismissedGrants(char, [...(char.raceAutoGrantedPowerIds ?? []), ...(char.raceGrantedPowerIds ?? [])]);
             if (race && baseRace) {
               const applied: Record<string, boolean> = {};
               for (const b of subInfo!.benefits) applied[b.title] = true;
-              setChar({ ...char, languages, raceId: baseRace.id, subraceId: race.id, subraceBenefits: applied, raceSwaps: {}, raceElementalSoul: undefined, vision: baseRace?.vision, size: baseRace?.size ?? char.size });
+              setChar({ ...baseChar, languages, raceId: baseRace.id, subraceId: race.id, subraceBenefits: applied, raceSwaps: {}, raceElementalSoul: undefined, vision: baseRace?.vision, size: baseRace?.size ?? baseChar.size });
             } else {
-              setChar({ ...char, languages, raceId: id, subraceId: undefined, subraceBenefits: {}, raceSwaps: {}, raceElementalSoul: undefined, vision: race?.vision, size: race?.size ?? char.size });
+              setChar({ ...baseChar, languages, raceId: id, subraceId: undefined, subraceBenefits: {}, raceSwaps: {}, raceElementalSoul: undefined, vision: race?.vision, size: race?.size ?? baseChar.size });
             }
             setSubraceOpen(false);
           }}
@@ -8958,17 +8909,15 @@ return (
           fixedLevel={slotLevelInfo.fixed}
           currentId={char.powerSlots[slotPicker.cat][slotPicker.index] || undefined}
           onSelect={(id) => setChar((p) => {
-            const powerSlots = setPowerSlot(p.powerSlots, slotPicker.cat, slotPicker.index, id);
-            const rec = slotPicker.cat === "atWill" ? hybridPowerPoints({ ...p, powerSlots }, resolveClassId, resolvePowerId) : undefined;
-            return { ...p, powerSlots, ...(rec !== undefined ? { powerPoints: rec } : {}) };
+            const picked = selectPowerInSlot(p, slotPicker.cat, slotPicker.index, id);
+            const rec = slotPicker.cat === "atWill" ? hybridPowerPoints(picked, resolveClassId, resolvePowerId) : undefined;
+            return { ...picked, ...(rec !== undefined ? { powerPoints: rec } : {}) };
           })}
           onClear={() => setChar((p) => {
-            const clearedId = p.powerSlots[slotPicker.cat][slotPicker.index] ?? "";
-            // 手动清空典范槽位时忘掉自动授予记录，避免升级时又被补回来
-            const base = clearedId ? forgetParagonGrant(p, clearedId) : p;
-            const powerSlots = clearPowerSlot(base.powerSlots, slotPicker.cat, slotPicker.index);
-            const rec = slotPicker.cat === "atWill" ? hybridPowerPoints({ ...base, powerSlots }, resolveClassId, resolvePowerId) : undefined;
-            return { ...base, powerSlots, ...(rec !== undefined ? { powerPoints: rec } : {}) };
+            // 统一清空入口：记删除墓碑 + 忘掉典范自动授予记录（升级不再补回）。
+            const cleared = clearPowerInSlot(p, slotPicker.cat, slotPicker.index);
+            const rec = slotPicker.cat === "atWill" ? hybridPowerPoints(cleared, resolveClassId, resolvePowerId) : undefined;
+            return { ...cleared, ...(rec !== undefined ? { powerPoints: rec } : {}) };
           })}
           onClose={() => setSlotPicker(null)}
         />
@@ -9016,7 +8965,7 @@ return (
             if (f) {
               const repl = featReplacementInfo(f, wikiLookup);
               if (repl) {
-                setReplacementPicker({ index: idx, newPowerId: repl.newPower.id, hint: repl.hint, targetCat: repl.targetCat });
+                setReplacementPicker({ index: idx, newPowerId: repl.newPower.id, oldPowerId: repl.oldPower?.id, hint: repl.hint, targetCat: repl.targetCat });
               } else {
                 const granted = featGrantedPowers(f, wikiLookup);
                 if (granted.length) addFeatGrantedPowers(idx, f, granted);

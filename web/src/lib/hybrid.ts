@@ -127,13 +127,16 @@ export function hybridTalentProfTokens(body: string): { armor: string[]; shield:
   const shield: string[] = [];
   const weapon: string[] = [];
   const push = (arr: string[], t: string) => { if (t && !arr.includes(t)) arr.push(t); };
-  const re = /获得((?:[^，。！？\n])+?)的擅长/g;
+  // 选项里的擅长列表常用逗号分隔（如「你获得皮甲，革甲，链甲和轻盾的擅长。」），
+  // 不能把「，」排除在匹配之外，否则只能命中「皮甲和革甲」这类两项写法。
+  const re = /获得((?:[^。！？；;\n])+?)的擅长/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(body)) !== null) {
     for (const it of m[1].split(/[，,、和及与]+/)) {
       const t = it.trim();
       if (!t) continue;
-      if (t.includes("盾")) { push(armor, t); push(shield, t); }
+      // 盾牌单独归到 shield（armorProficient 会同时检查两组 token）；不再重复塞进 armor，避免总览里列两遍
+      if (t.includes("盾")) push(shield, t);
       else if (HYBRID_ARMOR_SET.has(t)) push(armor, t);
       else push(weapon, t);
     }

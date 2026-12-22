@@ -35,7 +35,7 @@ let cache: Promise<RulesPayload> | null = null;
 
 function loadRules(): Promise<RulesPayload> {
   if (!cache) {
-    cache = fetch(DATA_URL).then((res) => {
+    cache = fetch(DATA_URL, { cache: "no-cache" }).then((res) => {
       if (!res.ok) throw new Error("万律书数据加载失败（" + res.status + "）");
       return res.json() as Promise<RulesPayload>;
     });

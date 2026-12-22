@@ -177,13 +177,49 @@ export function satisfiesWeaponProficiency(tokens: Set<string>, req: string): bo
 const LIGHT_ARMOR = new Set(["布甲", "皮甲", "革甲"]);
 const HEAVY_ARMOR = new Set(["链甲", "鳞甲", "板甲"]);
 
-function splitArmorLine(text: string, key: "防具" | "盾牌"): string[] {
-  const re = key === "防具" ? /^''?防具擅长[：:]\s*''?([^\n]+)/gm : /^''?盾牌擅长[：:]\s*''?([^\n]+)/gm;
-  const out: string[] = [];
-  for (const m of text.matchAll(re)) {
-    for (const t of m[1].split(/[，,、]/)) { const s = t.trim(); if (s) out.push(s); }
+// 解析「防具擅长：布甲，皮甲；轻盾，重盾」一行：分号前是护甲，分号后是盾牌。
+// （数据里盾牌就写在防具擅长行的分号后面，如「混职督军：…链甲；轻盾」。）
+function parseArmorLine(value: string): { armor: string[]; shield: string[] } {
+  const split = (s: string) => s.split(/[，,、和及与]+/).map((x) => x.trim()).filter(Boolean);
+  const [armorPart = "", ...rest] = value.split(/[；;]/);
+  return { armor: [...new Set(split(armorPart))], shield: [...new Set(rest.flatMap(split))] };
+}
+
+// 从一段 sourceText 收集护甲 / 盾牌擅长 token。
+// 同时认「防具擅长：…；轻盾」与单独成行的「盾牌擅长：轻盾」（亚种增益会生成这种行）。
+function textArmorProficiency(text?: string): { armor: string[]; shield: string[] } {
+  const armor: string[] = [];
+  const shield: string[] = [];
+  if (!text) return { armor, shield };
+  for (const m of text.matchAll(/^''?防具擅长[：:]\s*''?([^\n]+)/gm)) {
+    const p = parseArmorLine(m[1].trim());
+    armor.push(...p.armor);
+    shield.push(...p.shield);
   }
-  return out;
+  for (const m of text.matchAll(/^''?盾牌擅长[：:]\s*''?([^\n]+)/gm)) {
+    shield.push(...m[1].split(/[，,、和及与]+/).map((s) => s.trim()).filter(Boolean));
+  }
+  return { armor: [...new Set(armor)], shield: [...new Set(shield)] };
+}
+
+// 从职业 sourceText 收集 护甲/盾牌/武器/法器 四类擅长 token（供混职合并与擅长总览共用）。
+function textClassProf(text?: string): { armor: string[]; shield: string[]; weapon: string[]; implement: string[] } {
+  if (!text) return { armor: [], shield: [], weapon: [], implement: [] };
+  const ap = textArmorProficiency(text);
+  const w = text.match(/^''?[\u4e00-\u9fff]*武器擅长[：:]\s*''?([^\n]+)/m);
+  const im = text.match(/^''?法器[：:]\s*''?([^\n]+)/m);
+  return {
+    armor: ap.armor,
+    shield: ap.shield,
+    weapon: w ? extractProficiencyTokens(w[1].trim()) : [],
+    implement: im ? textToItems(im[1].trim()) : [],
+  };
+}
+
+// 两个列表的交集（保留第一个列表的顺序）；混职护甲/盾牌取两职业「都会的」。
+function sharedTokens(a: string[], b: string[]): string[] {
+  const set = new Set(b);
+  return a.filter((t) => set.has(t));
 }
 
 // 由专长名提取其授予的防具/盾牌名（如「盔甲擅长：革甲」→「革甲」、「盾牌擅长：轻盾」→「轻盾」）
@@ -203,14 +239,24 @@ function featShieldTokens(name: string): string[] {
 // 从职业（含混职）/种族 sourceText + 已选专长收集防具擅长 token
 export function collectArmorTokens(classText?: string, classText2?: string, raceText?: string, featNames: string[] = []): Set<string> {
   const out = new Set<string>();
-  for (const text of [classText, classText2, raceText]) { if (text) for (const t of splitArmorLine(text, "防具")) out.add(t); }
+  // 混职规则：护甲擅长只包括两个职业同时拥有的那些（取交集，不是叠加）。
+  // 第二个职业存在即视为混职；单职业时直接用本职业列表。
+  const own = textArmorProficiency(classText).armor;
+  const classTokens = classText2 ? sharedTokens(own, textArmorProficiency(classText2).armor) : own;
+  for (const t of classTokens) out.add(t);
+  // 种族与专长是独立来源，照常叠加（混职天赋选项授予的护甲由 defense.ts 的 hybridProf 另外加入）
+  for (const t of textArmorProficiency(raceText).armor) out.add(t);
   for (const n of featNames) for (const t of featArmorTokens(n)) out.add(t);
   return out;
 }
 // 从职业（含混职）/种族 sourceText + 已选专长收集盾牌擅长 token
 export function collectShieldTokens(classText?: string, classText2?: string, raceText?: string, featNames: string[] = []): Set<string> {
   const out = new Set<string>();
-  for (const text of [classText, classText2, raceText]) { if (text) for (const t of splitArmorLine(text, "盾牌")) out.add(t); }
+  // 盾牌同理取交集：只有两个职业都给了某个盾牌擅长，混职角色才拥有它。
+  const own = textArmorProficiency(classText).shield;
+  const classTokens = classText2 ? sharedTokens(own, textArmorProficiency(classText2).shield) : own;
+  for (const t of classTokens) out.add(t);
+  for (const t of textArmorProficiency(raceText).shield) out.add(t);
   for (const n of featNames) for (const t of featShieldTokens(n)) out.add(t);
   return out;
 }
@@ -235,14 +281,19 @@ function textToItems(value: string): string[] {
 
 // 从一段 sourceText 提取三种擅长（武器/防具/法器行）
 function extractTextGroups(text: string): ProfGroup[] {
+  const p = textClassProf(text);
   const out: ProfGroup[] = [];
-  const armor = text.match(/^''?防具擅长[：:]\s*''?([^\n]+)/m);
-  if (armor) out.push({ cat: "防具", items: textToItems(armor[1].trim()) });
-  const weapon = text.match(/^''?[\u4e00-\u9fff]*武器擅长[：:]\s*''?([^\n]+)/m);
-  if (weapon) out.push({ cat: "武器", items: extractProficiencyTokens(weapon[1].trim()) });
-  const impl = text.match(/^''?法器[：:]\s*''?([^\n]+)/m);
-  if (impl) out.push({ cat: "法器", items: textToItems(impl[1].trim()) });
+  // 护甲与盾牌分开统计（数据里盾牌跟在防具擅长行的分号后），展示时并成一类
+  if (p.armor.length || p.shield.length) out.push({ cat: "防具", items: [...p.armor, ...p.shield] });
+  if (p.weapon.length) out.push({ cat: "武器", items: p.weapon });
+  if (p.implement.length) out.push({ cat: "法器", items: p.implement });
   return out;
+}
+
+// 混职来源的展示名：「混职：A / B」（去掉各自职业名上的「混职」前缀，避免重复）
+export function hybridProfSourceName(name1: string, name2: string): string {
+  const short = (s: string) => s.replace(/^混职/, "").trim();
+  return "混职：" + short(name1) + " / " + short(name2);
 }
 
 // 收集擅长总览（按来源分组：主职业/混职/种族/专长）；专长含白名单武器擅长与选择型专长的手动选择
@@ -262,8 +313,26 @@ export function collectProficiencySources(input: {
     const groups = extractTextGroups(text);
     if (groups.length) out.push({ source, groups });
   };
-  pushText(input.className || "职业", input.classText);
-  pushText(input.className2 || "混职", input.classText2);
+  if (input.classText && input.classText2) {
+    // 混职：武器/法器取两个职业的并集，护甲/盾牌取交集（与 collectArmorTokens / collectShieldTokens 同一套规则）。
+    // 合并成一条来源展示，避免按单职业分开列时看起来像两个职业的护甲都可用。
+    const a = textClassProf(input.classText);
+    const b = textClassProf(input.classText2);
+    const groups: ProfGroup[] = [];
+    const weapon = [...new Set([...a.weapon, ...b.weapon])];
+    if (weapon.length) groups.push({ cat: "武器", items: weapon });
+    const implement = [...new Set([...a.implement, ...b.implement])];
+    if (implement.length) groups.push({ cat: "法器", items: implement });
+    const armor = sharedTokens(a.armor, b.armor);
+    const shield = sharedTokens(a.shield, b.shield);
+    if (armor.length || shield.length) groups.push({ cat: "防具", items: [...armor, ...shield] });
+    if (groups.length) {
+      out.push({ source: hybridProfSourceName(input.className || "职业", input.className2 || "混职"), groups });
+    }
+  } else {
+    pushText(input.className || "职业", input.classText);
+    pushText(input.className2 || "混职", input.classText2);
+  }
   pushText(input.raceName || "种族", input.raceText);
   const featWeaponItems: string[] = [];
   const featImplItems: string[] = [];

@@ -79,6 +79,8 @@ export function featPrereqClassFeature(f: Entry): boolean {
 
 export interface FeatReplacement {
   newPower: Entry;
+  /** 若正文点名了被替换的旧威能（「你的[[旧]]替换为[[新]]」），一并带出，供精确移除与专长移除时恢复。 */
+  oldPower?: Entry;
   hint: string; // 目标说明文字（如「替换你的一个16级或更高级的辅助威能」）
   targetCat?: keyof PowerSlots; // 被替换威能所在的槽位类别（供替换弹窗只显示相关槽位）
 }
@@ -129,7 +131,11 @@ export function featReplacementInfo(f: Entry, lookup: (t: string) => Entry | und
   m = text.match(/\[\[([^\]]+)\]\](?:专长威能)?替换你的([^。！？\n]+)/);
   if (m) { const np = resolve(m[1]); if (np) return { newPower: np, hint: "替换你的" + m[2].trim(), targetCat: replTargetCat(m[2]) }; }
   m = text.match(/将你的\[\[([^\]]+)\]\][^。！？\n]{0,12}?替换成\[\[([^\]]+)\]\][^。！？\n]{0,8}?威能/);
-  if (m) { const np = resolve(m[2]); if (np) return { newPower: np, hint: "替换你的" + m[1].trim() + "威能", targetCat: "special" }; }
+  if (m) {
+    const np = resolve(m[2]);
+    const old = lookup(m[1].trim());
+    if (np) return { newPower: np, oldPower: old?.category === "power" ? old : undefined, hint: "替换你的" + m[1].trim() + "威能", targetCat: "special" };
+  }
   // 「你的[[旧]]替换为[[新]]威能」：被替换的是种族/职业威能，按旧威能自身归类的槽位定位
   m = text.match(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\](?:威能)?替换为\[\[([^\]|]+)(?:\|[^\]]+)?\]\](?:威能)?/);
   if (m) {
@@ -137,7 +143,7 @@ export function featReplacementInfo(f: Entry, lookup: (t: string) => Entry | und
     if (np) {
       const old = lookup(m[1].trim());
       const cat = old ? grantedPowerSlot(old.usage, old.powerKind, old.name) : "special";
-      return { newPower: np, hint: "替换你的" + (old?.name ?? m[1].trim()) + "威能", targetCat: cat };
+      return { newPower: np, oldPower: old?.category === "power" ? old : undefined, hint: "替换你的" + (old?.name ?? m[1].trim()) + "威能", targetCat: cat };
     }
   }
   // 「你失去该威能，且获得[[新]]威能」（如游荡者专长「背刺」）

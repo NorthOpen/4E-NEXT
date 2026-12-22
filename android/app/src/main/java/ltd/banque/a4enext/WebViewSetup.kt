@@ -3,6 +3,7 @@ package ltd.banque.a4enext
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
@@ -112,11 +113,16 @@ object WebViewSetup {
         // 见 web/src/ThemeProvider.tsx。
         setDarkTheme: function (dark) { try { N.setDarkTheme(!!dark); } catch (e) {} },
         storage: {
-          getItem: function (k) { var v = N.storageGetItem(String(k)); return (v === undefined || v === null) ? null : v; },
-          setItem: function (k, v) { N.storageSetItem(String(k), String(v)); },
-          removeItem: function (k) { N.storageRemoveItem(String(k)); },
-          keys: function () { try { return JSON.parse(N.storageKeys()); } catch (e) { return []; } },
-          usage: function () { try { return JSON.parse(N.storageUsage()); } catch (e) { return { used: 0, total: 0, keys: 0 }; } }
+          ensure: function () {
+            if (typeof N.storageReady === 'function' && !N.storageReady()) {
+              throw new Error('原生存储桥尚未就绪，本次读写被拒绝');
+            }
+          },
+          getItem: function (k) { window.__4ENEXT_ANDROID__.storage.ensure(); var v = N.storageGetItem(String(k)); return (v === undefined || v === null) ? null : v; },
+          setItem: function (k, v) { window.__4ENEXT_ANDROID__.storage.ensure(); N.storageSetItem(String(k), String(v)); },
+          removeItem: function (k) { window.__4ENEXT_ANDROID__.storage.ensure(); N.storageRemoveItem(String(k)); },
+          keys: function () { window.__4ENEXT_ANDROID__.storage.ensure(); try { return JSON.parse(N.storageKeys()); } catch (e) { return []; } },
+          usage: function () { window.__4ENEXT_ANDROID__.storage.ensure(); try { return JSON.parse(N.storageUsage()); } catch (e) { return { used: 0, total: 0, keys: 0 }; } }
         },
         saveFile: function (payload) {
           var out = { filename: String(payload.filename) };
@@ -144,6 +150,7 @@ object WebViewSetup {
         assetLoader: WebViewAssetLoader,
         filePicker: NativeFilePicker,
         onPageFinished: (() -> Unit)? = null,
+        onPageStarted: ((String) -> Unit)? = null,
     ) {
         val settings = view.settings
         settings.javaScriptEnabled = true
@@ -219,6 +226,20 @@ object WebViewSetup {
         }
 
         view.webViewClient = object : WebViewClient() {
+            /**
+             * 页面一开始加载就把「当前页面是不是自家资源」告诉桥。
+             *
+             * 不能只在 onPageFinished 才置位：WebView 里的模块脚本会在 load 事件之前执行，
+             * React 首屏初始化（读人物卡存档）正好落在 onPageStarted 之后、onPageFinished 之前。
+             * 若此时 pageIsOurs 还是 false，读取会被来源校验拒绝，App 会把「没读到」误当成
+             * 「没有存档」并（稍后自动保存时）用空白卡覆盖。安卓导出走系统分享会切后台，
+             * 页面被回收后重建就会撞上这个时序，表现就是偶发清空存档。
+             */
+            override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+                super.onPageStarted(v, url, favicon)
+                onPageStarted?.invoke(url)
+            }
+
             override fun onPageFinished(v: WebView, url: String) {
                 super.onPageFinished(v, url)
                 onPageFinished?.invoke()

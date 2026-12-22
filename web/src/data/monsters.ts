@@ -50,7 +50,7 @@ let inflight: Promise<MonsterBlock[]> | null = null;
 export function loadMonsters(): Promise<MonsterBlock[]> {
   if (cache) return Promise.resolve(cache);
   if (!inflight) {
-    inflight = fetch(BASE + "monsters.json")
+    inflight = fetch(BASE + "monsters.json", { cache: "no-cache" })
       .then((res) => {
         if (!res.ok) throw new Error("怪物数据加载失败 (" + res.status + ")");
         return res.json() as Promise<MonsterBlock[]>;

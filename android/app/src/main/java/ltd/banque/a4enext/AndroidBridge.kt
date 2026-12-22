@@ -162,21 +162,34 @@ class AndroidBridge(
 
     @JavascriptInterface
     fun storageGetItem(key: String): String? {
-        val v = if (fromApp()) store.getItem(key) else null
+        // 来源校验失败时抛错而不是静默返回 null：null 会被网页端理解成「没有存档」，
+        // 在安卓桥就绪时序出错时会把真实存档覆盖成空白卡（见 WebViewSetup.onPageStarted 的说明）。
+        if (!fromApp()) throw IllegalStateException("桥接调用被来源校验拒绝：读取存储")
+        val v = store.getItem(key)
         if (DIAG) android.util.Log.i("4enext-bridge", "storageGetItem(" + key + ") -> " + (v ?: "(null)"))
         return v
     }
 
+    /**
+     * 给 shim 的同步就绪探针。
+     *
+     * 只靠「getItem 被拒时返回 null」无法区分「没有存档」与「这次不允许读」——那正是会清空
+     * 玩家存档的那种静默失败。shim 在每次存储调用前先问这里，未就绪直接抛 JS 错误，
+     * 网页端的 readCards() 会得到明确的失败原因并拒绝覆盖；不会再把它当成空存档。
+     */
+    @JavascriptInterface
+    fun storageReady(): Boolean = fromApp()
+
     @JavascriptInterface
     fun storageSetItem(key: String, value: String) {
-        if (!fromApp()) return
+        if (!fromApp()) throw IllegalStateException("桥接调用被来源校验拒绝：写入存储")
         store.setItem(key, value)
         if (DIAG) android.util.Log.i("4enext-bridge", "storageSetItem(" + key + ", " + value + ")")
     }
 
     @JavascriptInterface
     fun storageRemoveItem(key: String) {
-        if (!fromApp()) return
+        if (!fromApp()) throw IllegalStateException("桥接调用被来源校验拒绝：删除存储")
         store.removeItem(key)
     }
 

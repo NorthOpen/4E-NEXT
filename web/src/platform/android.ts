@@ -51,6 +51,7 @@ interface AndroidNative {
   storageRemoveItem(key: string): void;
   storageKeys(): string;
   storageUsage(): string;
+  storageReady(): boolean;
   httpRequest(reqJson: string): string;
   saveFile(payloadJson: string): string;
 }

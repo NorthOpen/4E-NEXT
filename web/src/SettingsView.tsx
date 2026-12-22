@@ -9,6 +9,7 @@ import { shouldWarnOversize, prepareImageForStore, IMAGE_SIZE_HINT } from "./lib
 import PanelLayoutEditor from "./components/PanelLayoutEditor";
 import SyncSettings from "./components/SyncSettings";
 import StorageSettings from "./components/StorageSettings";
+import ReloadResourcesSettings from "./components/ReloadResourcesSettings";
 
 /**
  * 数据录入时间：构建期注入的是 ISO 串，界面上只用到「哪一天」。
@@ -284,8 +285,9 @@ export default function SettingsView({ layout, onStartTutorial, onStartGuide }: 
       </div>
 
       <div className="settings-col">
-      {/* 教学模式与缓存占用放在右栏顶部：双栏时在右上，单栏时紧跟在「数据与同步」之后，
+      {/* 资源重新加载与本地存储放在右栏顶部：双栏时在右上，单栏时紧跟在「数据与同步」之后，
           两种版式下的阅读顺序一致（功能设置在前，说明与版权在后）。 */}
+      <ReloadResourcesSettings />
       <StorageSettings onStartTutorial={onStartTutorial} onStartGuide={onStartGuide} />
 
       <section className="block">
