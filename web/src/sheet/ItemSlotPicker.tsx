@@ -4,8 +4,10 @@ import { createPortal } from "react-dom";
 import EntryCard, { formatPriceCp, GearCard } from "./EntryCard";
 import { SmartHover } from "./SmartHover";
 import type { Entry } from "../data/types";
-import { DeepSearchField, matchByName, matchDeep } from "./DeepSearch";
+import { DeepSearchField, DeepSearchInput, matchByName, matchDeep } from "./DeepSearch";
 import { itemLevels, enhancementBonusForLevel } from "../lib/levelprices";
+import { useIsMobile } from "../lib/media";
+import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow } from "./PickerFilters";
 
 // 等级筛选模式（与 PowerSlotPicker / RitualPicker 同一套约定）：
 //   当前及以下 / 指定等级 / 全部等级；「指定等级」时用区间输入。
@@ -242,6 +244,9 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
   // 冒险装备：等级/增强对日常物品无意义，改用「分组」筛选（工具包是原子商品，单独一档）
   const isGear = slotName === "冒险装备";
   const [gearGroup, setGearGroup] = useState<string>("全部");
+  // 手机端：等级 / 增强 / 全文搜索收进底部卡片，顶部只留搜索 + 分类下钻一行（见 PickerFilters.tsx）
+  const mobile = useIsMobile();
+  const [filterSheet, setFilterSheet] = useState(false);
 
   // 根据 path 定位当前节点；path 为空即虚拟根。
   const currentNode = useMemo(() => {
@@ -311,10 +316,134 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
   const { visible, sentinelRef, done } = useIncremental(filtered, 90);
 
   const showFilter = root.length > 0;
+  const scrollCls = "slot-filter-row" + (mobile ? " slot-filter-row-scroll" : "");
+  const defaultMinLevel = currentLevel && currentLevel >= 1 ? currentLevel : 1;
+  const defaultMaxLevel = currentLevel && currentLevel >= 1 ? currentLevel : 30;
+  const activeFilters =
+    (deep ? 1 : 0) +
+    (isGear ? (gearGroup !== "全部" ? 1 : 0) : (levelMode !== "current" ? 1 : 0) + (enhSel !== null ? 1 : 0));
+  function resetFilters() {
+    setLevelMode("current");
+    setMinLevel(defaultMinLevel);
+    setMaxLevel(defaultMaxLevel);
+    setEnhSel(null);
+    setGearGroup("全部");
+    setDeep(false);
+  }
+
+  const crumbRow = path.length > 0 && (
+    <div className={"slot-filter-row sf-path-row" + (mobile ? " slot-filter-row-scroll" : "")}>
+      <span className="sf-label">路径</span>
+      <button type="button" className="sf-crumb" onClick={reset}>全部</button>
+      {path.map((label, i) => (
+        <span key={label + i} className="sf-crumb-chain">
+          <span className="sf-crumb-sep">›</span>
+          {i === path.length - 1
+            ? <span className="sf-crumb-cur">{label}</span>
+            : <button type="button" className="sf-crumb" onClick={() => { setPath(path.slice(0, i + 1)); setSel([]); }}>{label}</button>}
+        </span>
+      ))}
+    </div>
+  );
+
+  const drillRow = showFilter ? (
+    <div className={scrollCls}>
+      {currentChildren.map((it) => (
+        isDrillLeaf(it)
+          ? <button key={it.label} type="button" className={sel.includes(it.label) ? "sf-chip active" : "sf-chip"} onClick={() => toggleLeaf(it.label)}>{it.label}</button>
+          : <button key={it.label} type="button" className="sf-chip sf-drill" onClick={() => pushNode(it)}>▸ {it.label}</button>
+      ))}
+    </div>
+  ) : null;
+
+  // 冒险装备：按分组筛选（等级/增强对日常物品无意义，隐藏那两行）
+  const gearGroupRow = isGear ? (
+    <div className={scrollCls}>
+      <span className="sf-label">分组</span>
+      {["全部", "杂项", "弹药", "奥术法器", "乐器", "工具包"].map((g) => (
+        <button key={g} type="button" className={gearGroup === g ? "sf-chip active" : "sf-chip"} onClick={() => setGearGroup(g)}>{g}</button>
+      ))}
+    </div>
+  ) : null;
+
+  // 等级筛选：当前及以下 / 指定等级 / 全部等级（对齐威能、仪式选择器）
+  const levelRow = !isGear ? (
+    <div className="slot-filter-row">
+      <span className="sf-label">等级</span>
+      {LEVEL_MODES.map((m) => (
+        <button key={m.key} type="button" className={levelMode === m.key ? "sf-chip active" : "sf-chip"} onClick={() => setLevelMode(m.key)}>{m.label}</button>
+      ))}
+      {levelMode === "range" && (
+        <span className="sf-range">
+          <input type="number" min={1} max={30} value={minLevel} onChange={(e) => setMinLevel(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+          <span>—</span>
+          <input type="number" min={1} max={30} value={maxLevel} onChange={(e) => setMaxLevel(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
+        </span>
+      )}
+    </div>
+  ) : null;
+
+  // 增强加值筛选：+1 ~ +6（魔法物品各等级版本的增强加值）
+  const enhRow = !isGear ? (
+    <div className="slot-filter-row">
+      <span className="sf-label">增强</span>
+      <button type="button" className={enhSel === null ? "sf-chip active" : "sf-chip"} onClick={() => setEnhSel(null)}>全部</button>
+      {ENH_OPTIONS.map((b) => (
+        <button key={b} type="button" className={enhSel === b ? "sf-chip active" : "sf-chip"} onClick={() => setEnhSel(b)}>+{b}</button>
+      ))}
+    </div>
+  ) : null;
+
+  const results = isGear ? (
+    // 冒险装备：模仿官方物品表——横向栏 + 双色隔行（#ebebe2 / #d2d1ba，深色模式另取暗色对）
+    <div className="gear-table">
+      <div className="gear-thead">
+        <span>物品</span>
+        <span className="gt-price">价格</span>
+        <span className="gt-weight">重量</span>
+      </div>
+      {loading && entries.length === 0 && <p className="hint">正在加载装备数据…</p>}
+      {!loading && visible.map((e) => (
+        <SmartHover
+          key={e.id}
+          as="button"
+          className={"gear-row" + (e.id === currentId ? " selected" : "")}
+          popClass="wiki-ref-pop gear-kit-pop"
+          portal
+          // 工具包是原子商品：悬停才展开内含清单（价格/重量仍取包本身）。
+          // title 是兜底：窄窗口/触屏下 SmartHover 走长按卡片，原生提示仍能给出内容。
+          title={e.kit === true && Array.isArray(e.contents) ? "包含：" + e.contents.join("、") : undefined}
+          pop={e.kit === true ? <GearCard entry={e} /> : undefined}
+          onClick={() => { onSelect(e.id); onClose(); }}
+        >
+          <span className="gr-name">
+            <span className="gr-zh">{e.name}</span>
+            {e.nameEn && <span className="gr-en">{e.nameEn}</span>}
+            {e.kit === true && <span className="gear-badge">工具包</span>}
+          </span>
+          <span className="gr-price">{formatPriceCp(e.costCp) ?? e.cost ?? "—"}</span>
+          <span className="gr-weight">{e.weight && e.weight !== "—" ? e.weight : "—"}</span>
+        </SmartHover>
+      ))}
+      {!loading && filtered.length === 0 && <p className="hint">无匹配装备。</p>}
+      {!done && !loading && <div ref={sentinelRef} className="incremental-sentinel">滚动加载更多…</div>}
+    </div>
+  ) : (
+    <div className="picker-cards">
+      {loading && entries.length === 0 && <p className="hint">正在加载装备数据…</p>}
+      {!loading && visible.map((e) => (
+        <button key={e.id} type="button" className={e.id === currentId ? "picker-card selected" : "picker-card"} onClick={() => { onSelect(e.id); onClose(); }}>
+          <EntryCard entry={e} />
+        </button>
+      ))}
+      {!loading && filtered.length === 0 && <p className="hint">无匹配装备。</p>}
+      {!done && !loading && <div ref={sentinelRef} className="incremental-sentinel">滚动加载更多…</div>}
+    </div>
+  );
 
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className="picker-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog" + (mobile ? " picker-cards-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">选择{slotName.endsWith("装备") ? slotName : slotName + "装备"}</span>
           <div className="picker-head-btns">
@@ -322,114 +451,29 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
             <button type="button" className="crop-btn" onClick={onClose}>关闭</button>
           </div>
         </div>
-        {showFilter && (
-          <>
-            {path.length > 0 && (
-              <div className="slot-filter-row">
-                <span className="sf-label">路径</span>
-                <button type="button" className="sf-crumb" onClick={reset}>全部</button>
-                {path.map((label, i) => (
-                  <span key={label + i} className="sf-crumb-chain">
-                    <span className="sf-crumb-sep">›</span>
-                    {i === path.length - 1
-                      ? <span className="sf-crumb-cur">{label}</span>
-                      : <button type="button" className="sf-crumb" onClick={() => { setPath(path.slice(0, i + 1)); setSel([]); }}>{label}</button>}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="slot-filter-row">
-              {currentChildren.map((it) => (
-                isDrillLeaf(it)
-                  ? <button key={it.label} type="button" className={sel.includes(it.label) ? "sf-chip active" : "sf-chip"} onClick={() => toggleLeaf(it.label)}>{it.label}</button>
-                  : <button key={it.label} type="button" className="sf-chip sf-drill" onClick={() => pushNode(it)}>▸ {it.label}</button>
-              ))}
-            </div>
-          </>
-        )}
-        {/* 冒险装备：按分组筛选（等级/增强对日常物品无意义，隐藏那两行） */}
-        {isGear && (
-          <div className="slot-filter-row">
-            <span className="sf-label">分组</span>
-            {["全部", "杂项", "弹药", "奥术法器", "乐器", "工具包"].map((g) => (
-              <button key={g} type="button" className={gearGroup === g ? "sf-chip active" : "sf-chip"} onClick={() => setGearGroup(g)}>{g}</button>
-            ))}
-          </div>
-        )}
-        {/* 等级筛选：当前及以下 / 指定等级 / 全部等级（对齐威能、仪式选择器） */}
-        {!isGear && (
-          <div className="slot-filter-row">
-            <span className="sf-label">等级</span>
-            {LEVEL_MODES.map((m) => (
-              <button key={m.key} type="button" className={levelMode === m.key ? "sf-chip active" : "sf-chip"} onClick={() => setLevelMode(m.key)}>{m.label}</button>
-            ))}
-            {levelMode === "range" && (
-              <span className="sf-range">
-                <input type="number" min={1} max={30} value={minLevel} onChange={(e) => setMinLevel(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
-                <span>—</span>
-                <input type="number" min={1} max={30} value={maxLevel} onChange={(e) => setMaxLevel(Math.max(1, Math.min(30, Number(e.target.value) || 1)))} />
-              </span>
-            )}
-          </div>
-        )}
-        {/* 增强加值筛选：+1 ~ +6（魔法物品各等级版本的增强加值） */}
-        {!isGear && (
-          <div className="slot-filter-row">
-            <span className="sf-label">增强</span>
-            <button type="button" className={enhSel === null ? "sf-chip active" : "sf-chip"} onClick={() => setEnhSel(null)}>全部</button>
-            {ENH_OPTIONS.map((b) => (
-              <button key={b} type="button" className={enhSel === b ? "sf-chip active" : "sf-chip"} onClick={() => setEnhSel(b)}>+{b}</button>
-            ))}
-          </div>
-        )}
-        <DeepSearchField value={query} deep={deep} onChange={setQuery} onToggleDeep={() => setDeep((d) => !d)} />
-        <div className="meta">显示 {filtered.length} 条</div>
-        {isGear ? (
-          // 冒险装备：模仿官方物品表——横向栏 + 双色隔行（#ebebe2 / #d2d1ba，深色模式另取暗色对）
-          <div className="gear-table">
-            <div className="gear-thead">
-              <span>物品</span>
-              <span className="gt-price">价格</span>
-              <span className="gt-weight">重量</span>
-            </div>
-            {loading && entries.length === 0 && <p className="hint">正在加载装备数据…</p>}
-            {!loading && visible.map((e) => (
-              <SmartHover
-                key={e.id}
-                as="button"
-                className={"gear-row" + (e.id === currentId ? " selected" : "")}
-                popClass="wiki-ref-pop gear-kit-pop"
-                portal
-                // 工具包是原子商品：悬停才展开内含清单（价格/重量仍取包本身）。
-                // title 是兜底：窄窗口/触屏下 SmartHover 走长按卡片，原生提示仍能给出内容。
-                title={e.kit === true && Array.isArray(e.contents) ? "包含：" + e.contents.join("、") : undefined}
-                pop={e.kit === true ? <GearCard entry={e} /> : undefined}
-                onClick={() => { onSelect(e.id); onClose(); }}
-              >
-                <span className="gr-name">
-                  <span className="gr-zh">{e.name}</span>
-                  {e.nameEn && <span className="gr-en">{e.nameEn}</span>}
-                  {e.kit === true && <span className="gear-badge">工具包</span>}
-                </span>
-                <span className="gr-price">{formatPriceCp(e.costCp) ?? e.cost ?? "—"}</span>
-                <span className="gr-weight">{e.weight && e.weight !== "—" ? e.weight : "—"}</span>
-              </SmartHover>
-            ))}
-            {!loading && filtered.length === 0 && <p className="hint">无匹配装备。</p>}
-            {!done && !loading && <div ref={sentinelRef} className="incremental-sentinel">滚动加载更多…</div>}
-          </div>
-        ) : (
-          <div className="picker-cards">
-            {loading && entries.length === 0 && <p className="hint">正在加载装备数据…</p>}
-            {!loading && visible.map((e) => (
-              <button key={e.id} type="button" className={e.id === currentId ? "picker-card selected" : "picker-card"} onClick={() => { onSelect(e.id); onClose(); }}>
-                <EntryCard entry={e} />
-              </button>
-            ))}
-            {!loading && filtered.length === 0 && <p className="hint">无匹配装备。</p>}
-            {!done && !loading && <div ref={sentinelRef} className="incremental-sentinel">滚动加载更多…</div>}
-          </div>
-        )}
+        {mobile ? <>
+          {/* 手机端：整屏选卡弹窗，顶部只留 搜索 → 分类下钻 → 筛选/条数 */}
+          <DeepSearchInput value={query} onChange={setQuery} />
+          {crumbRow}
+          {drillRow}
+          {gearGroupRow}
+          <PickerFilterBar count={filtered.length} active={activeFilters} onOpen={() => setFilterSheet(true)} />
+          {results}
+          <PickerFilterSheet open={filterSheet} onClose={() => setFilterSheet(false)} onReset={resetFilters}>
+            {levelRow}
+            {enhRow}
+            <PickerSwitchRow label="全文搜索" checked={deep} onChange={() => setDeep((d) => !d)} />
+          </PickerFilterSheet>
+        </> : <>
+          {crumbRow}
+          {drillRow}
+          {gearGroupRow}
+          {levelRow}
+          {enhRow}
+          <DeepSearchField value={query} deep={deep} onChange={setQuery} onToggleDeep={() => setDeep((d) => !d)} />
+          <div className="meta">显示 {filtered.length} 条</div>
+          {results}
+        </>}
       </div>
     </div>,
     document.body

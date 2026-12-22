@@ -889,3 +889,106 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
   .def-detail-cols-dialog .ce-row .ce-del,
   .def-detail-cols-2 .ce-row .ce-del { grid-area: del; justify-self: center; }
 }
+
+/* ===== 手机端「选卡」弹窗：威能 / 专长 / 物品 / 伙伴（见 sheet/PickerFilters.tsx）=====
+   桌面弹窗把 类别 / 来源 / 等级 / 全文搜索 / 条数 全摊在卡片上方：390×844 时
+   筛选 + 搜索占去约 335px，卡片区只剩 274px，而一张威能卡中位 256px、常见 300+，
+   一屏连一张卡都看不全。按 MD3 的 compact 做法：
+     · 对话框架构换 full-screen dialog（铺满视口）；
+     · 顶部只留 搜索输入框 + 主筛选一行（可横滑的筛选片）+ 「筛选设置 · 条数」一行；
+     · 其余筛选收进模态底部卡片（modal bottom sheet），全文搜索开关也在里面。 */
+@media (max-width: 768px) {
+  .picker-dialog.picker-cards-dialog {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    box-sizing: border-box;
+    gap: 8px;
+  }
+  /* 触控适配：顶部与底部卡片里所有可点的东西都留够 40–48px 的可点高度
+     （MD3 触控目标是 48dp「目标区」，视觉可以更矮）；并关掉双击缩放等手势延迟。 */
+  .picker-cards-dialog button,
+  .picker-cards-dialog .deep-search-switch,
+  .picker-filter-sheet button,
+  .picker-filter-sheet .picker-filter-switch { touch-action: manipulation; }
+  .picker-cards-dialog .picker-head { min-height: 44px; }
+  .picker-cards-dialog .picker-head .crop-btn { min-height: 40px; padding: 8px 16px; }
+  .picker-cards-dialog .picker-title { font-size: 20px; }
+
+  /* 主筛选（类别）：单行、横向滚动，不折行（MD3 chip set 在窄屏上横滑） */
+  .picker-cards-dialog .slot-filter-row-scroll {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 8px;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+  }
+  .picker-cards-dialog .slot-filter-row-scroll::-webkit-scrollbar { display: none; }
+  .picker-cards-dialog .slot-filter-row-scroll > * { flex: none; }
+  /* 整屏弹窗里的卡片区自己滚：滚到头不把后面的页面一起带走 */
+  .picker-cards-dialog .picker-cards { overscroll-behavior: contain; }
+  /* 筛选片视觉 36px，但可点高度抬到 44px（MD3 chip 的 32dp 视觉 + 目标区） */
+  .picker-cards-dialog .slot-filter-row-scroll .sf-chip { min-height: 44px; padding: 8px 16px; font-size: 14px; }
+
+  /* 物品 / 武器附魔 的分类下钻：手机上的「路径」面包屑 —— 原来的 sf-crumb 只有
+     2px 4px 内边距、12px 字（约 22px 高），手指根本点不着。这里做成 40px 高的胶囊按钮，
+     整行可以横滑（下钻层级多了也不会把卡片挤下去）；当前层用 secondary-container 标出。 */
+  .picker-cards-dialog .sf-path-row { align-items: center; }
+  .picker-cards-dialog .sf-path-row .sf-crumb,
+  .picker-cards-dialog .sf-path-row .sf-crumb-cur {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px;
+    border-radius: var(--md-sys-shape-corner-full); font-size: 14px;
+  }
+  .picker-cards-dialog .sf-path-row .sf-crumb { background: var(--md-sys-color-surface-container-high); }
+  .picker-cards-dialog .sf-path-row .sf-crumb-cur { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 600; }
+  .picker-cards-dialog .sf-path-row .sf-crumb-chain { flex: none; }
+  .picker-cards-dialog .sf-path-row .sf-crumb-sep { margin: 0 2px; }
+
+  /* 「筛选设置」入口 + 结果数 */
+  .picker-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .picker-filter-trigger {
+    display: inline-flex; align-items: center; gap: 6px;
+    min-height: 44px; padding: 0 16px;
+    border: 1px solid var(--md-sys-color-outline-variant);
+    border-radius: var(--md-sys-shape-corner-full);
+    background: transparent; color: var(--md-sys-color-on-surface);
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .picker-filter-trigger .material-symbols-outlined { font-size: 18px; }
+  .picker-filter-trigger:active { background: var(--md-sys-color-surface-container-high); }
+  .picker-filter-badge {
+    display: inline-grid; place-items: center;
+    min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box;
+    border-radius: var(--md-sys-shape-corner-full);
+    background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary);
+    font-size: 11px; line-height: 1;
+  }
+  .picker-filter-count { font-size: 13px; color: var(--md-sys-color-on-surface-variant); }
+
+  /* 底部筛选卡片（md-dialog.pop-sheet，标题由 PreviewSheet 的 title 传入） */
+  md-dialog.pop-sheet .pop-sheet-title {
+    display: block; padding: 2px 12px 0;
+    font-size: 18px; font-weight: var(--fw-subheading); color: var(--md-sys-color-on-surface);
+  }
+  .picker-filter-sheet { display: flex; flex-direction: column; gap: 14px; }
+  .picker-filter-sheet .slot-filter-row { align-items: center; flex-wrap: wrap; gap: 8px; }
+  /* 卡片的宽度有限：标签自己占一行，筛选片另起一行 */
+  .picker-filter-sheet .slot-filter-row > .sf-label { flex: 0 0 100%; font-size: 12px; }
+  .picker-filter-sheet .sf-chip { min-height: 44px; padding: 8px 16px; font-size: 14px; background: transparent; border: 1px solid var(--md-sys-color-outline-variant); }
+  .picker-filter-sheet .sf-chip.active { background: var(--md-sys-color-secondary-container); border-color: transparent; }
+  /* 「指定等级」的区间输入：桌面那套 52×40 / 13px 在触屏上太小，而且 iOS 聚焦 <16px 的输入框会强制放大页面 */
+  .picker-filter-sheet .sf-range input { width: 60px; height: 44px; font-size: 16px; padding: 0 10px; }
+  .picker-filter-sheet .sf-range { gap: 8px; }
+  .picker-filter-switch {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    min-height: 48px; cursor: pointer;
+  }
+  .picker-filter-switch-label { font-size: 15px; color: var(--md-sys-color-on-surface); }
+  .picker-filter-actions {
+    display: flex; justify-content: flex-end; align-items: center; gap: 8px;
+    padding-top: 2px;
+  }
+}

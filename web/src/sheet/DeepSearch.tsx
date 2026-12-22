@@ -34,19 +34,31 @@ export interface DeepSearchFieldProps {
   extra?: ReactNode;
 }
 
-// 搜索栏（上方）+ 「全文搜索」滑块开关（下方，滑块位置清晰指示开关状态）
+// 搜索框本体：桌面嵌在 DeepSearchField 里、手机端单独留在弹窗顶部（全文搜索开关收进筛选卡片）
+export function DeepSearchInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return <FilledTextField value={value} label="搜索" onInput={(e) => onChange((e.target as any).value ?? "")} />;
+}
+
+// 「全文搜索」滑块开关：滑块位置清晰指示开关状态
+export function DeepSearchToggle({ deep, onToggleDeep }: { deep: boolean; onToggleDeep: () => void }) {
+  return (
+    <div className={"deep-search-toggle" + (deep ? " active" : "")} title={deep ? "全文搜索已开启；点击关闭，仅按名称搜索" : "全文搜索已关闭；点击开启，同时匹配名称与详细内容（效果、增益、前提等）"}>
+      <span className="deep-search-label">全文搜索</span>
+      <label className="deep-search-switch">
+        <input type="checkbox" checked={deep} onChange={onToggleDeep} />
+        <span className="deep-search-slider" />
+      </label>
+    </div>
+  );
+}
+
+// 搜索栏（上方）+ 「全文搜索」滑块开关（下方）
 export function DeepSearchField({ value, deep, onChange, onToggleDeep, extra }: DeepSearchFieldProps) {
   return (
     <div className="deep-search-field">
-      <FilledTextField value={value} label="搜索" onInput={(e) => onChange((e.target as any).value ?? "")} />
+      <DeepSearchInput value={value} onChange={onChange} />
       <div className="deep-search-row">
-        <div className={"deep-search-toggle" + (deep ? " active" : "")} title={deep ? "全文搜索已开启；点击关闭，仅按名称搜索" : "全文搜索已关闭；点击开启，同时匹配名称与详细内容（效果、增益、前提等）"}>
-          <span className="deep-search-label">全文搜索</span>
-          <label className="deep-search-switch">
-            <input type="checkbox" checked={deep} onChange={onToggleDeep} />
-            <span className="deep-search-slider" />
-          </label>
-        </div>
+        <DeepSearchToggle deep={deep} onToggleDeep={onToggleDeep} />
         {extra}
       </div>
     </div>

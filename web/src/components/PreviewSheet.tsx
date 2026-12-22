@@ -17,10 +17,15 @@ export default function PreviewSheet({
   open,
   onClose,
   children,
+  title,
+  closeLabel = "关闭预览",
 }: {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
+  /** 卡片标题（没有就不占位置）；筛选卡片用它放「筛选」 */
+  title?: string;
+  closeLabel?: string;
 }) {
   const [visible, setVisible] = useState(open);
   // 打开时刻：长按弹出后手指离开时，某些浏览器会补一次 click 落在遮罩上，
@@ -60,7 +65,8 @@ export default function PreviewSheet({
     >
       <div slot="headline" className="pop-sheet-head">
         <span className="pop-sheet-grip" aria-hidden="true" />
-        <IconButton className="pop-sheet-close" aria-label="关闭预览" onClick={close}>
+        {title && <span className="pop-sheet-title">{title}</span>}
+        <IconButton className="pop-sheet-close" aria-label={closeLabel} onClick={close}>
           <span className="material-symbols-outlined">close</span>
         </IconButton>
       </div>
