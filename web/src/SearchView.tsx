@@ -136,6 +136,9 @@ export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
 
   const monster = cat === MONSTER_CAT || (cat === "all" && detail && blocks.has(detail.id));
   const { visible, sentinelRef, done } = useIncremental<Entry | SearchEntry>(results);
+  // 「全部分类」要有关键词才出结果。没输入时结果区整个不渲染 ——
+  // 不摆两块空面板、也不写「输入关键词开始搜索」：搜索框和分类条已经把话说明白了。
+  const awaitingQuery = cat === "all" && !query.trim();
   const renderList = () => (
     <div className="search-view">
       {sharedQuery === undefined && <>
@@ -145,21 +148,17 @@ export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
         change={i => setCat(CAT_CHIPS[i] ?? "all")} />
       </>}
       {failed && <p role="alert">部分资料加载失败，请重新打开目录。</p>}
-      <div className="meta">
+      {!awaitingQuery && <div className="meta">
         {cat === "all"
-          ? (loading ? "正在载入资料…" : query ? "结果 " + results.length + " 条" : "输入关键词开始搜索")
+          ? (loading ? "正在载入资料…" : "结果 " + results.length + " 条")
           : catLabel + " 共 " + entries.length + " 条" + (query ? " · 匹配 " + results.length : "")}
-      </div>
-      <div className={sharedQuery === undefined ? "split" : "book-matches"}>
+      </div>}
+      {!awaitingQuery && <div className={sharedQuery === undefined ? "split" : "book-matches"}>
         <div className="result-list">
           {!loading && results.length === 0 && (
             <div className="empty-hint">
               <span className="material-symbols-outlined">search_off</span>
-              <span>
-                {cat === "all" && !query.trim()
-                  ? "输入关键词开始全局搜索"
-                  : query.trim() ? "没有匹配的词条，换个关键词试试" : "这个类别下还没有词条"}
-              </span>
+              <span>{query.trim() ? "没有匹配的词条" : "这个类别下还没有词条"}</span>
             </div>
           )}
           <List className="book-resource-list">
@@ -174,20 +173,13 @@ export default function SearchView({ sharedQuery }: { sharedQuery?: string }) {
           {!done && <span className="meta">正在加载更多…</span>}
         </div>
         {sharedQuery === undefined && panel}
-      </div>
+      </div>}
     </div>
   );
   const panel = (
         <div className={"entry-detail" + (detail ? "" : " is-empty")}>
-          {/* 空态：详情面板在没有选中词条时是一块大空框，补一句「从列表选」比纯底色清楚。
-              手机端单列时这块会一直垫在列表下面（见 styles.mobile.css 的 .entry-detail.is-empty），
-              没有内容就整块收起来，别占掉一屏。 */}
-          {!detail && (
-            <div className="empty-hint empty-hint-detail">
-              <span className="material-symbols-outlined">menu_book</span>
-              <span>从列表中选择一条词条查看详情</span>
-            </div>
-          )}
+          {/* 未选中条目时这里只留一块空面板（手机端由 styles.mobile.css 的 .entry-detail.is-empty 收起）。
+              不再写「从列表中选择一条词条查看详情」—— 左边那列就是列表，点它即可。 */}
           {/* 怪物数据本身就是一张完整卡片，直接用 MonsterCard，不再套 GenericCard 外壳。
               详情上方给一个「加入遭遇」：检索与筛选在词条页做，选中后一步落到主持模式的遭遇面板。
               只在桌面显示 —— 见组件顶部 isMobile 的说明。 */}

@@ -52,31 +52,16 @@
   grid-template-columns: minmax(0,1fr);
   gap: 24px;
 }
-.book-home { width: min(100%, 820px); margin: 12px auto; }
-.book-home h2, .book-columns .block-title {
+/* 全部搜索的空态：只剩一个搜索框（「常用查询」、与顶栏重复的「浏览资料」捷径、
+   以及说明性副标题都已去掉）。宽度收窄、稍微下移，就是一块专门的搜索入口。 */
+.book-home { width: min(100%, 760px); margin: clamp(12px, 6vh, 64px) auto 0; }
+.book-columns .block-title {
   font-size: 16px;
   font-weight: 600;
   line-height: 24px;
   margin: 0 0 12px;
   color: var(--md-sys-color-on-surface);
 }
-.book-shortcuts {
-  --md-list-container-color: var(--paper);
-  --md-list-item-container-color: transparent;
-  border-radius: 24px;
-  overflow: hidden;
-}
-.book-shortcuts [slot=start] {
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  font-size: 21px;
-}
-.book-shortcuts [slot=end] { color: var(--md-sys-color-on-surface-variant); }
 .book-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; }
 .book-columns > section { min-width: 0; }
 .encyclopedia md-chip-set { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -292,9 +277,15 @@
 }
 .rule-reader article { padding: 0 12px 28px; }
 .rule-reader article > * { max-width: 50rem; margin-inline: auto; }
-.rule-reader .reader-heading h2 { font-size: 24px; line-height: 1.35; margin: 6px 0 0; }
+.rule-reader .reader-heading h2 { font-size: 26px; line-height: 1.35; margin: 6px 0 0; }
 .rule-reader .rules-body { font-size: 16px; line-height: 1.9; }
-.reader-path, .reader-turn, .reader-controls {
+/* 正文字号抬到 16px 后，基础样式里的 h5(15px)/h6(14px) 反而比正文还小，段落标题读不出层级。
+   阅读器里把 h4–h6 都抬到正文之上，并在段落之间多留一点呼吸。 */
+.rule-reader .rules-body h4 { font-size: 20px; line-height: 1.4; margin: 28px 0 10px; }
+.rule-reader .rules-body h5 { font-size: 18px; line-height: 1.45; margin: 26px 0 8px; }
+.rule-reader .rules-body h6 { font-size: 16px; line-height: 1.5; margin: 20px 0 6px; }
+.rule-reader .rules-body > p { margin: 0 0 14px; }
+.reader-path, .reader-controls {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -302,12 +293,35 @@
   color: var(--md-sys-color-on-surface-variant);
   font-size: 13px;
 }
-.reader-subheads, .rules-hot { min-width: 0; }
-.reader-subheads md-assist-chip, .rules-hot md-assist-chip {
+/* 目录栏里的「本页」分组：正文小标题（h2–h6）按层级缩进成一组按钮，点击滚到对应小标题。
+   放在目录栏里而不是正文标题下面 —— 既不占正文的高度，也和章节树同在一个导航区。 */
+.reader-onpage { display: flex; flex-direction: column; gap: 1px; padding: 4px 0 8px; border-bottom: 1px solid var(--edge); }
+/* 分组的标题行本身就是开合按钮（可访问性：aria-expanded） */
+.reader-onpage-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box;
+  padding: 6px 10px; border: none; border-radius: 10px; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.reader-onpage-head:hover { background: var(--md-sys-color-surface-container-high); }
+.reader-onpage-title { flex: 1; font-size: 11px; letter-spacing: .08em; font-weight: var(--fw-subheading); color: var(--md-sys-color-on-surface-variant); }
+.reader-onpage-count { font-size: 11px; color: var(--md-sys-color-on-surface-variant); font-variant-numeric: tabular-nums; }
+.reader-onpage-chev { font-size: 18px; color: var(--md-sys-color-on-surface-variant); }
+.reader-onpage-item {
+  display: block; width: 100%; box-sizing: border-box;
+  padding: 5px 10px; border: none; border-radius: 10px; background: transparent;
+  color: var(--md-sys-color-on-surface-variant); font: inherit; font-size: 13px; line-height: 1.5;
+  text-align: left; cursor: pointer;
+}
+.reader-onpage-item:hover { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface); }
+.reader-onpage-item[data-level="3"] { padding-left: 22px; }
+.reader-onpage-item[data-level="4"] { padding-left: 34px; }
+.reader-onpage-item[data-level="5"], .reader-onpage-item[data-level="6"] { padding-left: 44px; }
+.rules-hot { min-width: 0; }
+.rules-hot md-assist-chip {
   max-width: 100%;
   --md-assist-chip-label-text-size: 13px;
 }
-.reader-subheads md-text-button, .rules-hot md-text-button {
+.rules-hot md-text-button {
   max-width: 100%;
   height: auto;
   min-height: 40px;
@@ -315,19 +329,13 @@
   overflow-wrap: anywhere;
 }
 @media (min-width: 769px) {
+  /* 桌面两栏：目录栏（可收起）+ 正文。单行网格 —— 原先占第一行的「书名 + 搜索」整行已并入目录栏。 */
   .rule-reader {
-    grid-template-columns: clamp(260px, 27%, 340px) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 16px 24px;
+    grid-template-columns: clamp(272px, 26%, 330px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0 24px;
   }
-  .reader-search {
-    grid-column: 1 / -1;
-    display: flex;
-    gap: 24px;
-    align-items: center;
-    font-size: 22px;
-  }
-  .reader-search .book-search { max-width: min(480px, 70%); }
+  .rule-reader.toc-collapsed { grid-template-columns: minmax(0, 1fr); }
   .rule-reader > aside {
     border: none;
     background: var(--paper);
@@ -337,17 +345,22 @@
   .rule-reader aside .rules-quick > .rules-hot,
   .rule-reader aside .rules-quick-meta,
   .rule-reader aside .rules-chapter-count { display: none; }
-  .reader-turn {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding-bottom: 8px;
-    background: var(--md-sys-color-surface);
+  /* 标题行：左是面包屑 + 条目标题，右是目录开合与上一条 / 下一条。
+     不再有吸顶的 48px 翻页横条 —— 滚动时整个高度都留给正文。 */
+  .rule-reader .reader-heading { display: flex; align-items: flex-start; gap: 16px; padding: 4px 0 14px; }
+  .reader-heading-main { flex: 1 1 auto; min-width: 0; }
+  .reader-heading-actions { flex: none; display: flex; align-items: center; gap: 2px; margin-top: 2px; }
+  .reader-heading-btn {
+    --md-icon-button-state-layer-width: 40px;
+    --md-icon-button-state-layer-height: 40px;
+    --md-icon-button-icon-size: 22px;
+    --md-icon-button-icon-color: var(--md-sys-color-on-surface-variant);
+    width: 40px; height: 40px;
   }
-  .reader-heading { padding: 12px 0; border-top: 1px solid var(--edge); }
-  .reader-subheads { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
-  .rule-reader article .rules-detail { padding-top: 12px; }
+  .rule-reader article .rules-detail { padding-top: 4px; }
   .rule-reader .rules-detail-meta { order: 1; border-top: 1px solid var(--edge); padding-top: 12px; }
+  /* 正文末尾的翻页：读完一条，下一步就在手边（不吸顶、不抢正文的视线）。 */
+  .reader-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; }
 }
 .reader-controls {
   position: fixed;

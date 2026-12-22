@@ -3,14 +3,19 @@ import { createPortal } from "react-dom";
 import { useIsMobile } from "../lib/media";
 import { useRef, useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { BookSearch } from "../components/BookControls";
-import { AssistChip, FilledButton, FilledTonalButton, List, ListItem, TextButton } from "../components/md";
+import { AssistChip, FilledButton, FilledTonalButton, IconButton, List, ListItem, TextButton } from "../components/md";
 import SheetDialog from "../components/SheetDialog";
+import { platform } from "@platform";
+import { safeSetItem } from "../lib/storage";
 import type { RuleEntry, RulesPayload } from "./types";
 import { buildDocs, highlightHtml, searchRules, suggestEntries, termsOf, type RuleDoc } from "./rulesSearch";
 import { renderRule, type RuleContext } from "./rulesWiki";
 import { safeHtml } from "../lib/sanitize";
 
 const DATA_URL = import.meta.env.BASE_URL + "data/rules.json";
+
+/** 桌面阅读页的目录栏开合偏好：记住用户上次的选择（localStorage，缺省展开）。 */
+const TOC_PREF_KEY = "4enext-reader-toc";
 
 /** 常用入口：给出新手也点得动的第一批关键词 */
 const HOT_TERMS = ["冲锋", "借机攻击", "濒死与死亡", "豁免检定", "战斗优势", "困难地形", "威能格式", "行动点"];
@@ -105,6 +110,16 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
   const reader = sharedQuery === undefined;
   const mobile = useIsMobile();
   const [drawer, setDrawer] = useState(false);
+  // 桌面端目录栏可收起：窄屏桌面（1024 一档）上目录占掉近三分之一宽度，正文被压成 600px；
+  // 收起来后正文独占整行。偏好存本地，下次进还是上次的样子。
+  const [tocOpen, setTocOpen] = useState(() => {
+    try { return platform.storage.getItem(TOC_PREF_KEY) !== "0"; } catch { return true; }
+  });
+  function toggleToc() {
+    const next = !tocOpen;
+    setTocOpen(next);
+    safeSetItem(TOC_PREF_KEY, next ? "1" : "0");
+  }
   const page = useRef<HTMLElement>(null);
   const chapters = useMemo(() => {
     if (!payload || !reader) return [];
@@ -141,12 +156,25 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
   }, [current, prepared, book]);
   const body = useMemo(() => current && book !== "万律书" ? manualBody(current.text) : null, [current, book]);
 
-  const [subheads, setSubheads] = useState<string[]>([]);
+  // 本页小标题（h2–h6）：收进目录栏的「本页」分组，不再在正文标题下横铺一行——
+  // 那一行长的能折成两三排、把正文整体顶下去，而左侧目录本来就该管导航。
+  const [subheads, setSubheads] = useState<{ label: string; level: number }[]>([]);
+  // 「本页」分组默认展开，但条目一多（> 8 条）就默认收起，免得把章节树挤没。
+  const [onpageOpen, setOnpageOpen] = useState(true);
+  useEffect(() => { setOnpageOpen(subheads.length <= 8); }, [subheads]);
   useEffect(() => {
     if (!reader || mobile) return;
     const nodes = page.current?.querySelectorAll(".rules-body :is(h2,h3,h4,h5,h6)") ?? [];
-    setSubheads(Array.from(nodes, node => node.textContent ?? ""));
+    setSubheads(Array.from(nodes, node => ({ label: node.textContent ?? "", level: Number(node.tagName.slice(1)) })));
   }, [reader, mobile, detailHtml, body]);
+
+  /** 跳到正文里的第 i 个小标题（目录栏「本页」分组点击时用）。 */
+  function jumpToSubhead(index: number) {
+    const node = page.current?.querySelectorAll(".rules-body :is(h2,h3,h4,h5,h6)")[index];
+    if (node && page.current) {
+      page.current.scrollTop += node.getBoundingClientRect().top - page.current.getBoundingClientRect().top - 16;
+    }
+  }
 
   const related = useMemo(() => {
     if (!current || !prepared) return [];
@@ -208,8 +236,28 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
   );
   const directory = (
     <div className="rules-quick">
-      {reader && mobile && <BookSearch label={"搜索" + book} value={query} change={setQuery}
+      {/* 搜索框放进目录栏（桌面在侧栏顶部、手机在抽屉顶部）：
+          原来桌面那行「书名 + 搜索框」既和顶栏的当前书签重复、又白占 56px 的正文上方高度。 */}
+      {reader && <BookSearch label={"搜索" + book} value={query} change={setQuery}
         submit={() => { if (hits[0]) openEntry(hits[0].entry); }} />}
+      {reader && !mobile && !searching && subheads.length > 0 && (
+        <nav className="reader-onpage" aria-label="本页目录">
+          {/* 有的词条（如「战斗中的动作」）有五六十个小标题：整列铺开会把下面的章节树
+              整个挤出目录栏，所以默认只在条目不多（≤8）时展开，长的先收起来。 */}
+          <button type="button" className="reader-onpage-head" aria-expanded={onpageOpen}
+            title={onpageOpen ? "收起本页小标题" : "展开本页小标题"} onClick={() => setOnpageOpen(v => !v)}>
+            <span className="reader-onpage-title">本页</span>
+            <span className="reader-onpage-count">{subheads.length}</span>
+            <span className="material-symbols-outlined reader-onpage-chev" aria-hidden="true">
+              {onpageOpen ? "expand_more" : "chevron_right"}
+            </span>
+          </button>
+          {onpageOpen && subheads.map((s, i) => (
+            <button key={i} type="button" className="reader-onpage-item" data-level={s.level}
+              onClick={() => jumpToSubhead(i)}>{s.label}</button>
+          ))}
+        </nav>
+      )}
       {error && (
         <p className="rules-note rules-error">
           {error}
@@ -326,12 +374,9 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
 
   const previous = <FilledTonalButton disabled={position <= 0} onClick={() => openEntry(order[position - 1])}>{!mobile && "← "}上一条</FilledTonalButton>;
   const next = <FilledTonalButton disabled={position < 0 || position + 1 >= order.length} onClick={() => openEntry(order[position + 1])}>下一条{!mobile && " →"}</FilledTonalButton>;
-  return <div className="rule-reader">
-    {!mobile && <div className="reader-search">
-      <strong>{book}</strong>
-      <BookSearch label={"搜索" + book} value={query} change={setQuery}
-        submit={() => { if (hits[0]) openEntry(hits[0].entry); }} />
-    </div>}
+  // 桌面端：目录栏收起后正文独占整行（toc-collapsed）。
+  const tocCollapsed = !mobile && !tocOpen;
+  return <div className={"rule-reader" + (tocCollapsed ? " toc-collapsed" : "")}>
     {mobile ? <>
       {createPortal(<nav className="reader-controls" aria-label={book + "翻页"}>
         {previous}
@@ -344,25 +389,43 @@ export default function RulesQuickSearch({ sharedQuery, book = "万律书" }: { 
       {drawer && <SheetDialog open headline={book + "目录"} onClose={() => setDrawer(false)}>
         {directory}
       </SheetDialog>}
-    </> : <aside aria-label={book + "目录"}>{directory}</aside>}
+    </> : tocOpen && <aside id="reader-toc" aria-label={book + "目录"}>{directory}</aside>}
     <article ref={page}>
       {current ? <>
-        {!mobile && <nav className="reader-turn" aria-label={book + "翻页"}>{previous}{next}</nav>}
+        {/* 标题行兼做阅读器的工具栏：目录开合 + 上一条 / 下一条。
+            原先「上一条 / 下一条」是一条 sticky 在正文头顶的 48px 横条，滚动时一直在；
+            现在并进标题行右侧（不另占高度、不吸顶），翻页的整行按钮挪到正文末尾。 */}
         <header className="reader-heading">
-          <div className="reader-path">
-            {[current.chapter, mobile || current.section !== current.title ? current.section : null].filter(Boolean).join(" › ")}
-            {stack.length > 1 && <TextButton onClick={() => setStack(prev => prev.slice(0,-1))}>返回上条</TextButton>}
+          <div className="reader-heading-main">
+            <div className="reader-path">
+              {[current.chapter, mobile || current.section !== current.title ? current.section : null].filter(Boolean).join(" › ")}
+              {stack.length > 1 && <TextButton onClick={() => setStack(prev => prev.slice(0,-1))}>返回上条</TextButton>}
+            </div>
+            <h2>{current.title}</h2>
           </div>
-          <h2>{current.title}</h2>
+          {!mobile && (
+            <div className="reader-heading-actions">
+              <IconButton className="reader-heading-btn" aria-label={tocOpen ? "收起目录" : "展开目录"}
+                aria-expanded={tocOpen} aria-controls="reader-toc"
+                title={tocOpen ? "收起目录，让正文铺满整行" : "展开目录"} onClick={toggleToc}>
+                <span className="material-symbols-outlined">format_list_bulleted</span>
+              </IconButton>
+              <IconButton className="reader-heading-btn" aria-label="上一条"
+                title={position > 0 ? "上一条：" + order[position - 1].title : "上一条"} disabled={position <= 0}
+                onClick={() => openEntry(order[position - 1])}>
+                <span className="material-symbols-outlined">chevron_left</span>
+              </IconButton>
+              <IconButton className="reader-heading-btn" aria-label="下一条"
+                title={position >= 0 && position + 1 < order.length ? "下一条：" + order[position + 1].title : "下一条"}
+                disabled={position < 0 || position + 1 >= order.length}
+                onClick={() => openEntry(order[position + 1])}>
+                <span className="material-symbols-outlined">chevron_right</span>
+              </IconButton>
+            </div>
+          )}
         </header>
-        {!mobile && subheads.length > 0 && <div className="reader-subheads">
-          子条目
-          {subheads.map((label, i) => <TextButton key={i} onClick={() => {
-            const node = page.current?.querySelectorAll(".rules-body :is(h2,h3,h4,h5,h6)")[i];
-            if (node && page.current) page.current.scrollTop += node.getBoundingClientRect().top - page.current.getBoundingClientRect().top - 60;
-          }}>{label}</TextButton>)}
-        </div>}
         {detail}
+        {!mobile && <nav className="reader-pager" aria-label={book + "翻页"}>{previous}{next}</nav>}
       </> : error || ("正在载入" + book + "…")}
     </article>
   </div>;
