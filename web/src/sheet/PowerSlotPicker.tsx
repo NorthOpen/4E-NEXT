@@ -8,7 +8,7 @@ import { baseClassName, zhName } from "./character";
 import type { Entry } from "../data/types";
 import { DeepSearchField, DeepSearchInput, matchByName, matchDeep } from "./DeepSearch";
 import { useIsMobile } from "../lib/media";
-import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow } from "./PickerFilters";
+import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow, useListScrollReset } from "./PickerFilters";
 
 const LEVEL_MODES = [
   { key: "current", label: "当前及以下" },
@@ -107,6 +107,7 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
 
 
   const { visible, sentinelRef, done } = useIncremental(filtered, 90);
+  const listRef = useListScrollReset(filtered);
 
   // 手机端筛选卡片里的「重置」：回到这个槽位刚打开时的默认筛选
   const defaultSourceMode = hasPath ? "path" : "default";
@@ -170,7 +171,7 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
   );
 
   const cards = (
-    <div className="picker-cards">
+    <div className="picker-cards" ref={listRef}>
       {loading && entries.length === 0 && <p className="hint">正在加载威能数据…</p>}
       {!loading && visible.map((p) => (
         <button key={p.id} type="button" className={p.id === currentId ? "picker-card selected" : "picker-card"} onClick={() => { onSelect(p.id); onClose(); }}>
@@ -184,7 +185,7 @@ export default function PowerSlotPicker({ entries, loading, relations, classEntr
 
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className={"picker-dialog" + (mobile ? " picker-cards-dialog" : "")} onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">选择{fixedLevel !== undefined ? fixedLevel + "级" : ""}{conf?.label ?? "威能"}</span>
           <div className="picker-head-btns">

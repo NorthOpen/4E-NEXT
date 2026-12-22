@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { FilledTonalButton, TextButton } from "../components/md";
 import PreviewSheet from "../components/PreviewSheet";
 
@@ -9,6 +9,14 @@ import PreviewSheet from "../components/PreviewSheet";
 // 按 MD3 的窄屏做法：弹窗用 full-screen dialog，主筛选留一行横向滚动的筛选片，
 // 其余筛选收进模态底部卡片（modal bottom sheet）；顶部只剩「搜索 / 主筛选 / 筛选 + 条数」。
 // 桌面版继续用原来那套整块铺开的 .slot-filter，不受影响。
+
+/** 筛选/下钻条件变化后把卡片列表滚回顶部：换一组筛选就该从头看，
+    否则列表会停在上一组筛选滚到的位置，看起来像「内容没变/不对」。 */
+export function useListScrollReset(dep: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = ref.current; if (el) el.scrollTop = 0; }, [dep]);
+  return ref;
+}
 
 /** 搜索框下面的一行：左边「筛选」入口（带已选数量），右边「显示 N 条」。 */
 export function PickerFilterBar({ count, active, onOpen }: { count: number; active: number; onOpen: () => void }) {

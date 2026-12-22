@@ -7,7 +7,9 @@ import type { Entry } from "../data/types";
 import { stripWiki } from "../lib/text";
 import { SmartHover } from "./SmartHover";
 import EntryCard from "./EntryCard";
-import { DeepSearchField } from "./DeepSearch";
+import { DeepSearchField, DeepSearchInput } from "./DeepSearch";
+import { useIsMobile } from "../lib/media";
+import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow, useListScrollReset } from "./PickerFilters";
 
 interface Props {
   featName: string;
@@ -92,6 +94,8 @@ function hybridDesc(
 export default function FeatChoiceDialog({ featName, label, options, weaponPool, categories, implementPool, implTier, proficientImplGroups, proficientInfos, current, hybridGroups, lookup, onChoose, onClose }: Props) {
   const [q, setQ] = useState("");
   const [deep, setDeep] = useState(false); // 全文搜索开关
+  const mobile = useIsMobile();
+  const [filterSheet, setFilterSheet] = useState(false);
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase();
     if (!s) return options;
@@ -102,11 +106,12 @@ export default function FeatChoiceDialog({ featName, label, options, weaponPool,
     );
   }, [q, deep, options]);
   const paletteMode = (!!weaponPool && weaponPool.length > 0) || (!!implementPool && implementPool.length > 0);
+  const listRef = useListScrollReset(filtered);
 
   const shell = (inner: React.ReactNode) =>
     createPortal(
       <div className="picker-overlay" onClick={onClose}>
-        <div className={"picker-dialog" + (paletteMode ? " class-dialog base-dialog" : "")} onClick={(e) => e.stopPropagation()}>
+        <div className={"picker-dialog" + (paletteMode ? " class-dialog base-dialog" : "") + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
           <div className="picker-head">
             <span className="picker-title">选择 · {featName}</span>
             <div className="picker-head-btns">
@@ -172,19 +177,40 @@ export default function FeatChoiceDialog({ featName, label, options, weaponPool,
   }
 
   return shell(
-    <>
-      <DeepSearchField value={q} deep={deep} onChange={setQ} onToggleDeep={() => setDeep((d) => !d)} />
-      <div className="picker-cards">
-        {filtered.map((o) => (
-          <button key={o.name} type="button" className={o.name === current ? "picker-card base-picker-card selected" : "picker-card base-picker-card"} onClick={() => { onChoose(o.name); onClose(); }}>
-            <span className="bi-name">{o.name}</span>
-            <span className="bi-dice">{o.main}</span>
-            <span className="bi-traits">{o.sub}</span>
-            {proficientImplGroups?.includes(o.name) && <span className="prof-badge">擅长</span>}
-          </button>
-        ))}
-        {filtered.length === 0 && <p className="hint">无匹配项。</p>}
-      </div>
-    </>
+    mobile ? (
+      <>
+        <DeepSearchInput value={q} onChange={setQ} />
+        <PickerFilterBar count={filtered.length} active={deep ? 1 : 0} onOpen={() => setFilterSheet(true)} />
+        <div className="picker-cards" ref={listRef}>
+          {filtered.map((o) => (
+            <button key={o.name} type="button" className={o.name === current ? "picker-card base-picker-card selected" : "picker-card base-picker-card"} onClick={() => { onChoose(o.name); onClose(); }}>
+              <span className="bi-name">{o.name}</span>
+              <span className="bi-dice">{o.main}</span>
+              <span className="bi-traits">{o.sub}</span>
+              {proficientImplGroups?.includes(o.name) && <span className="prof-badge">擅长</span>}
+            </button>
+          ))}
+          {filtered.length === 0 && <p className="hint">无匹配项。</p>}
+        </div>
+        <PickerFilterSheet open={filterSheet} onClose={() => setFilterSheet(false)} onReset={() => setDeep(false)}>
+          <PickerSwitchRow label="全文搜索" checked={deep} onChange={() => setDeep((d) => !d)} />
+        </PickerFilterSheet>
+      </>
+    ) : (
+      <>
+        <DeepSearchField value={q} deep={deep} onChange={setQ} onToggleDeep={() => setDeep((d) => !d)} />
+        <div className="picker-cards">
+          {filtered.map((o) => (
+            <button key={o.name} type="button" className={o.name === current ? "picker-card base-picker-card selected" : "picker-card base-picker-card"} onClick={() => { onChoose(o.name); onClose(); }}>
+              <span className="bi-name">{o.name}</span>
+              <span className="bi-dice">{o.main}</span>
+              <span className="bi-traits">{o.sub}</span>
+              {proficientImplGroups?.includes(o.name) && <span className="prof-badge">擅长</span>}
+            </button>
+          ))}
+          {filtered.length === 0 && <p className="hint">无匹配项。</p>}
+        </div>
+      </>
+    )
   );
 }

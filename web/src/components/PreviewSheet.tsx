@@ -31,6 +31,8 @@ export default function PreviewSheet({
   // 打开时刻：长按弹出后手指离开时，某些浏览器会补一次 click 落在遮罩上，
   // 卡片会在弹出的同一帧被关掉。开场的这段时间内忽略这次「取消」。
   const openedAt = useRef(Date.now());
+  // 顶部横杠/标题区的下拉手势起点（pointerdown 的 clientY）
+  const dragStart = useRef<number | null>(null);
 
   useEffect(() => {
     if (open) openedAt.current = Date.now();
@@ -64,11 +66,33 @@ export default function PreviewSheet({
       }}
     >
       <div slot="headline" className="pop-sheet-head">
-        <span className="pop-sheet-grip" aria-hidden="true" />
-        {title && <span className="pop-sheet-title">{title}</span>}
-        <IconButton className="pop-sheet-close" aria-label={closeLabel} onClick={close}>
-          <span className="material-symbols-outlined">close</span>
-        </IconButton>
+        {title ? (
+          // 带标题的卡片（筛选设置）：顶部横杠/标题区本身就是关闭控件 —— 点一下、或向下拖一下都关。
+          // 底部卡片按 MD3 不该再叠一个和横杠重复的叉号。
+          <button
+            type="button"
+            className="pop-sheet-dismiss"
+            aria-label={closeLabel}
+            onClick={close}
+            onPointerDown={(e) => { dragStart.current = e.clientY; }}
+            onPointerCancel={() => { dragStart.current = null; }}
+            onPointerUp={(e) => {
+              const start = dragStart.current;
+              dragStart.current = null;
+              if (start !== null && e.clientY - start > 24) close();
+            }}
+          >
+            <span className="pop-sheet-grip" aria-hidden="true" />
+            <span className="pop-sheet-title">{title}</span>
+          </button>
+        ) : (
+          <>
+            <span className="pop-sheet-grip" aria-hidden="true" />
+            <IconButton className="pop-sheet-close" aria-label={closeLabel} onClick={close}>
+              <span className="material-symbols-outlined">close</span>
+            </IconButton>
+          </>
+        )}
       </div>
       <div slot="content" className="pop-sheet-body">{children}</div>
     </Dialog>

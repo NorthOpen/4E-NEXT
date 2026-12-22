@@ -3,6 +3,7 @@ import EntryCard from "./EntryCard";
 import { SmartHover } from "./SmartHover";
 import type { PowerSlots, SlotLevel } from "./character";
 import type { Entry } from "../data/types";
+import { useIsMobile } from "../lib/media";
 
 export interface ReplSlotGroup {
   key: keyof PowerSlots;
@@ -32,9 +33,10 @@ function levelLabel(level: SlotLevel | undefined, label: string): string {
 // 替换型专长弹窗：告知玩家该专长授予的新威能，并列出威能面板全部格子（含空位），
 // 由玩家决定将新威能填入哪个格子。
 export default function PowerReplacementDialog({ newPower, hint, groups, powerOf, onPick, onClose }: Props) {
+  const mobile = useIsMobile();
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className="picker-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">替换威能</span>
           <div className="picker-head-btns">

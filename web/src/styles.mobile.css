@@ -898,27 +898,29 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
      · 顶部只留 搜索输入框 + 主筛选一行（可横滑的筛选片）+ 「筛选设置 · 条数」一行；
      · 其余筛选收进模态底部卡片（modal bottom sheet），全文搜索开关也在里面。 */
 @media (max-width: 768px) {
-  .picker-dialog.picker-cards-dialog {
+  /* 整屏对话框贴到视口四边：顶部让出刘海/状态栏、底部让出手势条，左右让出圆角屏的黑边。
+     浏览器里用 env()；Android 壳的 env() 恒为 0，由 styles.android.css 用 --safe-* 覆盖。 */
+  .picker-dialog.mobile-full-dialog {
     width: 100vw;
     height: 100dvh;
     max-height: none;
     border-radius: 0;
-    padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    padding: calc(10px + env(safe-area-inset-top, 0px)) calc(12px + env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px));
     box-sizing: border-box;
     gap: 8px;
   }
   /* 触控适配：顶部与底部卡片里所有可点的东西都留够 40–48px 的可点高度
      （MD3 触控目标是 48dp「目标区」，视觉可以更矮）；并关掉双击缩放等手势延迟。 */
-  .picker-cards-dialog button,
-  .picker-cards-dialog .deep-search-switch,
+  .mobile-full-dialog button,
+  .mobile-full-dialog .deep-search-switch,
   .picker-filter-sheet button,
   .picker-filter-sheet .picker-filter-switch { touch-action: manipulation; }
-  .picker-cards-dialog .picker-head { min-height: 44px; }
-  .picker-cards-dialog .picker-head .crop-btn { min-height: 40px; padding: 8px 16px; }
-  .picker-cards-dialog .picker-title { font-size: 20px; }
+  .mobile-full-dialog .picker-head { min-height: 44px; }
+  .mobile-full-dialog .picker-head .crop-btn { min-height: 40px; padding: 8px 16px; }
+  .mobile-full-dialog .picker-title { font-size: 20px; }
 
   /* 主筛选（类别）：单行、横向滚动，不折行（MD3 chip set 在窄屏上横滑） */
-  .picker-cards-dialog .slot-filter-row-scroll {
+  .mobile-full-dialog .slot-filter-row-scroll {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
@@ -926,26 +928,27 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
   }
-  .picker-cards-dialog .slot-filter-row-scroll::-webkit-scrollbar { display: none; }
-  .picker-cards-dialog .slot-filter-row-scroll > * { flex: none; }
+  .mobile-full-dialog .slot-filter-row-scroll::-webkit-scrollbar { display: none; }
+  .mobile-full-dialog .slot-filter-row-scroll > * { flex: none; }
   /* 整屏弹窗里的卡片区自己滚：滚到头不把后面的页面一起带走 */
-  .picker-cards-dialog .picker-cards { overscroll-behavior: contain; }
-  /* 筛选片视觉 36px，但可点高度抬到 44px（MD3 chip 的 32dp 视觉 + 目标区） */
-  .picker-cards-dialog .slot-filter-row-scroll .sf-chip { min-height: 44px; padding: 8px 16px; font-size: 14px; }
+  .mobile-full-dialog .picker-cards { overscroll-behavior: contain; }
+  /* 筛选片视觉 36px，但可点高度抬到 44px（MD3 chip 的 32dp 视觉 + 目标区）。
+     横滑行与折行行（物品/附魔的分类下钻）都算。 */
+  .mobile-full-dialog .slot-filter-row .sf-chip { min-height: 44px; padding: 8px 16px; font-size: 14px; }
 
   /* 物品 / 武器附魔 的分类下钻：手机上的「路径」面包屑 —— 原来的 sf-crumb 只有
      2px 4px 内边距、12px 字（约 22px 高），手指根本点不着。这里做成 40px 高的胶囊按钮，
      整行可以横滑（下钻层级多了也不会把卡片挤下去）；当前层用 secondary-container 标出。 */
-  .picker-cards-dialog .sf-path-row { align-items: center; }
-  .picker-cards-dialog .sf-path-row .sf-crumb,
-  .picker-cards-dialog .sf-path-row .sf-crumb-cur {
+  .mobile-full-dialog .sf-path-row { align-items: center; }
+  .mobile-full-dialog .sf-path-row .sf-crumb,
+  .mobile-full-dialog .sf-path-row .sf-crumb-cur {
     display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px;
     border-radius: var(--md-sys-shape-corner-full); font-size: 14px;
   }
-  .picker-cards-dialog .sf-path-row .sf-crumb { background: var(--md-sys-color-surface-container-high); }
-  .picker-cards-dialog .sf-path-row .sf-crumb-cur { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 600; }
-  .picker-cards-dialog .sf-path-row .sf-crumb-chain { flex: none; }
-  .picker-cards-dialog .sf-path-row .sf-crumb-sep { margin: 0 2px; }
+  .mobile-full-dialog .sf-path-row .sf-crumb { background: var(--md-sys-color-surface-container-high); }
+  .mobile-full-dialog .sf-path-row .sf-crumb-cur { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); font-weight: 600; }
+  .mobile-full-dialog .sf-path-row .sf-crumb-chain { flex: none; }
+  .mobile-full-dialog .sf-path-row .sf-crumb-sep { margin: 0 2px; }
 
   /* 「筛选设置」入口 + 结果数 */
   .picker-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -973,6 +976,12 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
     display: block; padding: 2px 12px 0;
     font-size: 18px; font-weight: var(--fw-subheading); color: var(--md-sys-color-on-surface);
   }
+  /* 带标题的卡片：顶部横杠 + 标题整个是关闭控件（点按 / 下滑），不再另放叉号 */
+  md-dialog.pop-sheet .pop-sheet-dismiss {
+    display: block; width: 100%; min-height: 44px; padding: 6px 0 8px; box-sizing: border-box;
+    border: none; background: transparent; color: inherit; font: inherit; text-align: left;
+    cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  }
   .picker-filter-sheet { display: flex; flex-direction: column; gap: 14px; }
   .picker-filter-sheet .slot-filter-row { align-items: center; flex-wrap: wrap; gap: 8px; }
   /* 卡片的宽度有限：标签自己占一行，筛选片另起一行 */
@@ -991,4 +1000,17 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
     display: flex; justify-content: flex-end; align-items: center; gap: 8px;
     padding-top: 2px;
   }
+
+  /* 职业选择等用 .class-layout 的弹窗：整屏后把剩余高度全给卡片区 */
+  .mobile-full-dialog .class-main { flex: 1 1 auto; min-height: 0; }
+  .mobile-full-dialog .class-grid { min-height: 0; }
+
+  /* 基础武器 / 法器面板（WeaponPalette）里的筛选片与底部视图钮：原来是 26–30px 的小钮，
+     整屏后同样是主要触控目标，抬到 40（视觉） / 44（底部操作）。 */
+  .mobile-full-dialog .class-sources .cl-item,
+  .mobile-full-dialog .class-roles .cr-item { display: inline-flex; align-items: center; min-height: 40px; }
+  .mobile-full-dialog .class-sources .cl-item { padding: 8px 14px; }
+  .mobile-full-dialog .class-roles .cr-item { padding: 6px 12px; }
+  .mobile-full-dialog .ppf-btn { min-height: 44px; padding: 8px 14px; font-size: 13px; }
+  .mobile-full-dialog .pick-palette-footer { gap: 8px; }
 }

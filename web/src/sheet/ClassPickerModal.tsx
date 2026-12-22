@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { Switch } from "../components/md";
 import { parseVariant } from "./character";
 import type { Entry } from "../data/types";
+import { useIsMobile } from "../lib/media";
+import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow, useListScrollReset } from "./PickerFilters";
 
 const SOURCES = ["武术", "奥术", "神术", "原力", "灵能", "影能"];
 const ROLES = ["防御者", "打击者", "控制者", "领导者"];
@@ -36,6 +38,9 @@ export default function ClassPickerModal({ entries, hybrid, selectedIds, onSelec
   const [source, setSource] = useState("");
   const [role, setRole] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  // 手机端：整屏选卡弹窗；来源 / 职位 / 混职开关进「筛选设置」底部卡片
+  const mobile = useIsMobile();
+  const [filterSheet, setFilterSheet] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (toastTimer.current) clearTimeout(toastTimer.current); }, []);
   const showToast = (msg: string) => {
@@ -53,6 +58,7 @@ export default function ClassPickerModal({ entries, hybrid, selectedIds, onSelec
       return true;
     });
   }, [entries, hybridMode, source, role]);
+  const listRef = useListScrollReset(source + "|" + role + "|" + hybridMode);
 
   function switchHybrid(v: boolean) {
     setHybridMode(v);
@@ -93,61 +99,96 @@ export default function ClassPickerModal({ entries, hybrid, selectedIds, onSelec
     }
   }
 
+  const sourceChips = (
+    <>
+      <button type="button" className={source === "" ? "cl-item active" : "cl-item"} onClick={() => setSource("")}>全部来源</button>
+      {SOURCES.map((s) => (
+        <button key={s} type="button" className={source === s ? "cl-item active" : "cl-item"} onClick={() => setSource(s)}>{s}</button>
+      ))}
+    </>
+  );
+
+  const roleChips = (
+    <>
+      <button type="button" className={role === "" ? "cr-item active" : "cr-item"} onClick={() => setRole("")}>全部职位</button>
+      {ROLES.map((r) => (
+        <button key={r} type="button" className={role === r ? "cr-item active" : "cr-item"} onClick={() => setRole(r)}>{r}</button>
+      ))}
+    </>
+  );
+
+  const classGrid = (
+    <div className="class-grid" ref={listRef}>
+      {visible.map((e) => {
+        const { parent, variant } = parseVariant(e.name);
+        const isSel = selected.includes(e.id);
+        const isEss = !!variant && ESSENTIALS_VARIANTS.has(variant);
+        // 同源置灰只为混职服务：已选一个时，其余与首选项「来源基础职业」相同的卡片置灰
+        // （混职不可再选同源版本）。常规单选模式下该规则不生效。
+        const firstSel = hybridMode && selected.length === 1 ? entries.find((x) => x.id === selected[0]) : undefined;
+        const blocked = !!firstSel && !isSel && sourceOf(firstSel.name) === sourceOf(e.name);
+        return (
+          <button key={e.id} type="button" className={(isSel ? "class-card selected" : "class-card") + (isEss ? " ess" : "") + (blocked ? " blocked" : "")} onClick={() => toggle(e.id)}>
+            <span className="cc-head">
+              <span className="cc-name">{variant ?? parent}</span>
+              {variant && <span className="cc-parent">{parent}</span>}
+            </span>
+            <span className="cc-sub">{e.role}</span>
+            <span className="cc-src">
+              {e.powerSource}
+              {isEss && <span className="cc-ess">精华</span>}
+            </span>
+          </button>
+        );
+      })}
+      {visible.length === 0 && <p className="hint">无匹配职业。</p>}
+    </div>
+  );
+
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className="picker-dialog class-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog class-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">{hybridMode ? "选择混职职业（选 2 个）" : "选择英雄职业"}</span>
           <button type="button" className="crop-btn" onClick={onClose}>关闭</button>
         </div>
-        <div className="class-layout">
-          <div className="class-sources">
-            <label className="hybrid-toggle">
-              <span>混职</span>
-              <Switch selected={hybridMode} onChange={(e) => switchHybrid((e.target as any).selected)} />
-            </label>
-            <button type="button" className={source === "" ? "cl-item active" : "cl-item"} onClick={() => setSource("")}>全部来源</button>
-            {SOURCES.map((s) => (
-              <button key={s} type="button" className={source === s ? "cl-item active" : "cl-item"} onClick={() => setSource(s)}>{s}</button>
-            ))}
-          </div>
-          <div className="class-main">
-            <div className="class-roles">
-              <button type="button" className={role === "" ? "cr-item active" : "cr-item"} onClick={() => setRole("")}>全部职位</button>
-              {ROLES.map((r) => (
-                <button key={r} type="button" className={role === r ? "cr-item active" : "cr-item"} onClick={() => setRole(r)}>{r}</button>
-              ))}
-            </div>
+        {mobile ? <>
+          <PickerFilterBar count={visible.length} active={(source ? 1 : 0) + (role ? 1 : 0)} onOpen={() => setFilterSheet(true)} />
+          <div className="class-main class-main-mobile">
             {hybridMode && (
               <div className="meta">已选 {selected.length}/2：{selected.map((id) => entries.find((e) => e.id === id)?.name).filter(Boolean).join(" + ") || "请选择两个混职职业"}</div>
             )}
-            <div className="class-grid">
-              {visible.map((e) => {
-                const { parent, variant } = parseVariant(e.name);
-                const isSel = selected.includes(e.id);
-                const isEss = !!variant && ESSENTIALS_VARIANTS.has(variant);
-                // 同源置灰只为混职服务：已选一个时，其余与首选项「来源基础职业」相同的卡片置灰
-                // （混职不可再选同源版本）。常规单选模式下该规则不生效。
-                const firstSel = hybridMode && selected.length === 1 ? entries.find((x) => x.id === selected[0]) : undefined;
-                const blocked = !!firstSel && !isSel && sourceOf(firstSel.name) === sourceOf(e.name);
-                return (
-                  <button key={e.id} type="button" className={(isSel ? "class-card selected" : "class-card") + (isEss ? " ess" : "") + (blocked ? " blocked" : "")} onClick={() => toggle(e.id)}>
-                    <span className="cc-head">
-                      <span className="cc-name">{variant ?? parent}</span>
-                      {variant && <span className="cc-parent">{parent}</span>}
-                    </span>
-                    <span className="cc-sub">{e.role}</span>
-                    <span className="cc-src">
-                      {e.powerSource}
-                      {isEss && <span className="cc-ess">精华</span>}
-                    </span>
-                  </button>
-                );
-              })}
-              {visible.length === 0 && <p className="hint">无匹配职业。</p>}
+            {classGrid}
+          </div>
+          <PickerFilterSheet open={filterSheet} onClose={() => setFilterSheet(false)} onReset={() => { setSource(""); setRole(""); }}>
+            <PickerSwitchRow label="混职" checked={hybridMode} onChange={() => switchHybrid(!hybridMode)} />
+            <div className="slot-filter-row">
+              <span className="sf-label">来源</span>
+              {sourceChips}
+            </div>
+            <div className="slot-filter-row">
+              <span className="sf-label">职位</span>
+              {roleChips}
+            </div>
+          </PickerFilterSheet>
+        </> : (
+          <div className="class-layout">
+            <div className="class-sources">
+              <label className="hybrid-toggle">
+                <span>混职</span>
+                <Switch selected={hybridMode} onChange={(e) => switchHybrid((e.target as any).selected)} />
+              </label>
+              {sourceChips}
+            </div>
+            <div className="class-main">
+              <div className="class-roles">{roleChips}</div>
+              {hybridMode && (
+                <div className="meta">已选 {selected.length}/2：{selected.map((id) => entries.find((e) => e.id === id)?.name).filter(Boolean).join(" + ") || "请选择两个混职职业"}</div>
+              )}
+              {classGrid}
             </div>
           </div>
-        </div>
+        )}
         {toast && <div className="ct-toast" role="status">{toast}</div>}
       </div>
     </div>,

@@ -44,6 +44,7 @@ import { collectClassSources, collectFeatSources } from "./combat-source";
 import { stripWiki } from "../lib/text";
 import { safeHtml } from "../lib/sanitize";
 import { panelMeta, useSheetLayout, panelsInGroup, defaultPanelGroup, SHEET_PANEL_GROUPS, type SheetPanelId } from "../lib/sheetLayout";
+import { useIsMobile } from "../lib/media";
 import { hybridTalentGroups, resolveHybridOption, isHybridTalentFeat, mergedClassTraitText, originalFeatureInfo, type HybridTalentGroup } from "../lib/hybrid";
 import { wikiToHtml, classTraitHtml, classFeaturesHtml, classSummary, raceTraitHtml, raceBodyHtml, splitRaceLore, splitClassLore, splitAuxPowers, parseSubraceInfo, parseFeatureSections, parseClassFeatureOptions, parseReplacementPairs, parseRaceTraitLines, RACE_HEADER_NAMES, creatureBlockFields, type FeatureSection } from "../lib/wikirender";
 import { BASE_WEAPONS, BASE_ARMORS, BASE_IMPLEMENTS, BASE_SHIELDS, findBaseItem, baseItemId, traitsText, type BaseWeapon, type BaseImplement } from "../lib/baseitems";
@@ -529,6 +530,7 @@ const ARMOR_BASES: { name: string; cat: string }[] = [
 
 function BasePickerDialog(props: { kind: "weapon" | "armor" | "shield"; index: number; baseId?: string; proficientInfos?: WeapInfo[]; proficientImplGroups?: string[]; armorTokens?: Set<string>; shieldTokens?: Set<string>; onSelect: (id: string) => void; onClear: () => void; onClose: () => void }) {
   const [masterwork, setMasterwork] = useState(false);
+  const mobile = useIsMobile();
   // 当前选中的护甲组（左侧导航高亮；初始定位到已装备护甲所属组）
   const [armorGroup, setArmorGroup] = useState<string>(() => {
     const cur = props.baseId ? findBaseItem(props.baseId) : undefined;
@@ -578,7 +580,7 @@ function BasePickerDialog(props: { kind: "weapon" | "armor" | "shield"; index: n
 
   return createPortal(
     <div className="picker-overlay" onClick={props.onClose}>
-      <div className="picker-dialog class-dialog base-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog class-dialog base-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">选择基础{props.kind === "weapon" ? "武器" : props.kind === "armor" ? "护甲" : "盾牌"}{currentBaseName ? "（当前：" + currentBaseName + "）" : ""}</span>
           <div className="base-dialog-actions">
@@ -8999,7 +9001,7 @@ return (
       {swapPicker &&
         createPortal(
           <div className="picker-overlay" onClick={() => setSwapPicker(null)}>
-            <div className="picker-dialog swap-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className={"picker-dialog swap-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
               <div className="picker-head">
                 <span className="picker-title">从{swapPicker.kind === "power" ? "法术书" : "背包"}交换{swapCurId ? "（当前：" + swapCurName + "）" : "（空槽位）"}</span>
                 <div className="picker-head-btns">

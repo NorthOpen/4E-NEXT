@@ -7,7 +7,7 @@ import type { Entry } from "../data/types";
 import { DeepSearchField, DeepSearchInput, matchByName, matchDeep } from "./DeepSearch";
 import { itemLevels, enhancementBonusForLevel } from "../lib/levelprices";
 import { useIsMobile } from "../lib/media";
-import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow } from "./PickerFilters";
+import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow, useListScrollReset } from "./PickerFilters";
 
 // 等级筛选模式（与 PowerSlotPicker / RitualPicker 同一套约定）：
 //   当前及以下 / 指定等级 / 全部等级；「指定等级」时用区间输入。
@@ -314,9 +314,9 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries, allowed, subtreeLeaves, namedSlotLeaves, sel, currentChildren, query, deep, levelMode, minLevel, maxLevel, currentLevel, enhSel, isGear, gearGroup]);
   const { visible, sentinelRef, done } = useIncremental(filtered, 90);
+  const listRef = useListScrollReset(filtered);
 
   const showFilter = root.length > 0;
-  const scrollCls = "slot-filter-row" + (mobile ? " slot-filter-row-scroll" : "");
   const defaultMinLevel = currentLevel && currentLevel >= 1 ? currentLevel : 1;
   const defaultMaxLevel = currentLevel && currentLevel >= 1 ? currentLevel : 30;
   const activeFilters =
@@ -332,7 +332,7 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
   }
 
   const crumbRow = path.length > 0 && (
-    <div className={"slot-filter-row sf-path-row" + (mobile ? " slot-filter-row-scroll" : "")}>
+    <div className="slot-filter-row sf-path-row">
       <span className="sf-label">路径</span>
       <button type="button" className="sf-crumb" onClick={reset}>全部</button>
       {path.map((label, i) => (
@@ -347,7 +347,7 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
   );
 
   const drillRow = showFilter ? (
-    <div className={scrollCls}>
+    <div className="slot-filter-row">
       {currentChildren.map((it) => (
         isDrillLeaf(it)
           ? <button key={it.label} type="button" className={sel.includes(it.label) ? "sf-chip active" : "sf-chip"} onClick={() => toggleLeaf(it.label)}>{it.label}</button>
@@ -358,7 +358,7 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
 
   // 冒险装备：按分组筛选（等级/增强对日常物品无意义，隐藏那两行）
   const gearGroupRow = isGear ? (
-    <div className={scrollCls}>
+    <div className="slot-filter-row">
       <span className="sf-label">分组</span>
       {["全部", "杂项", "弹药", "奥术法器", "乐器", "工具包"].map((g) => (
         <button key={g} type="button" className={gearGroup === g ? "sf-chip active" : "sf-chip"} onClick={() => setGearGroup(g)}>{g}</button>
@@ -396,7 +396,7 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
 
   const results = isGear ? (
     // 冒险装备：模仿官方物品表——横向栏 + 双色隔行（#ebebe2 / #d2d1ba，深色模式另取暗色对）
-    <div className="gear-table">
+    <div className="gear-table" ref={listRef}>
       <div className="gear-thead">
         <span>物品</span>
         <span className="gt-price">价格</span>
@@ -429,7 +429,7 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
       {!done && !loading && <div ref={sentinelRef} className="incremental-sentinel">滚动加载更多…</div>}
     </div>
   ) : (
-    <div className="picker-cards">
+    <div className="picker-cards" ref={listRef}>
       {loading && entries.length === 0 && <p className="hint">正在加载装备数据…</p>}
       {!loading && visible.map((e) => (
         <button key={e.id} type="button" className={e.id === currentId ? "picker-card selected" : "picker-card"} onClick={() => { onSelect(e.id); onClose(); }}>
@@ -443,7 +443,7 @@ export default function ItemSlotPicker({ entries, loading, slotName, currentId, 
 
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className={"picker-dialog" + (mobile ? " picker-cards-dialog" : "")} onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">选择{slotName.endsWith("装备") ? slotName : slotName + "装备"}</span>
           <div className="picker-head-btns">

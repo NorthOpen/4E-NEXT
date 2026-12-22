@@ -8,7 +8,7 @@ import { DeepSearchField, DeepSearchInput, matchByName, matchDeep } from "./Deep
 import { featTierOf } from "./candidates";
 import { checkPrereq, type PrereqCtx } from "./prereq";
 import { useIsMobile } from "../lib/media";
-import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow } from "./PickerFilters";
+import { PickerFilterBar, PickerFilterSheet, PickerSwitchRow, useListScrollReset } from "./PickerFilters";
 
 const TIERS = ["英雄", "典范", "传奇"];
 const FEAT_TYPES = ["种族", "职业", "技能", "流派", "通用"];
@@ -84,6 +84,7 @@ export default function FeatSlotPicker({ entries, loading, allRaces, allClasses,
 
 
   const { visible, sentinelRef, done } = useIncremental(filtered, 90);
+  const listRef = useListScrollReset(filtered);
 
   const defaultTier = featTierOf(currentLevel);
   const activeFilters = (tier !== defaultTier ? 1 : 0) + (type ? 1 : 0) + (deep ? 1 : 0);
@@ -112,7 +113,7 @@ export default function FeatSlotPicker({ entries, loading, allRaces, allClasses,
   );
 
   const cards = (
-    <div className="picker-cards">
+    <div className="picker-cards" ref={listRef}>
       {loading && entries.length === 0 && <p className="hint">正在加载专长数据…</p>}
       {!loading && visible.map((f) => {
         const verdict = prereq && checkPrereq(f.prerequisite ?? "", prereq);
@@ -131,7 +132,7 @@ export default function FeatSlotPicker({ entries, loading, allRaces, allClasses,
 
   return createPortal(
     <div className="picker-overlay" onClick={onClose}>
-      <div className={"picker-dialog" + (mobile ? " picker-cards-dialog" : "")} onClick={(e) => e.stopPropagation()}>
+      <div className={"picker-dialog" + (mobile ? " mobile-full-dialog" : "")} onClick={(e) => e.stopPropagation()}>
         <div className="picker-head">
           <span className="picker-title">选择专长</span>
           <div className="picker-head-btns">

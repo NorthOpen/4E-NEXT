@@ -99,6 +99,15 @@ html[data-shell="android"] .guide-float { bottom: calc(18px + var(--safe-bottom)
     padding-bottom: calc(84px + var(--safe-bottom));
   }
 
+  /* 整屏选卡弹窗铺到了视口四边，原先 10px 的顶内边距直接压在状态栏上。
+     Android 壳里 env(safe-area-inset-*) 恒为 0，得用原生量到的 --safe-*。 */
+  html[data-shell="android"] .picker-dialog.mobile-full-dialog {
+    padding-top: calc(10px + var(--safe-top));
+    padding-right: calc(12px + var(--safe-right));
+    padding-bottom: calc(12px + var(--safe-bottom));
+    padding-left: calc(12px + var(--safe-left));
+  }
+
   /* 装备面板吸顶导航：下移到「留白条 + 吸顶标签页」之下 */
   html[data-shell="android"] .equip-nav { top: calc(52px + var(--safe-top)); }
 
