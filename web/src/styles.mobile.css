@@ -580,7 +580,7 @@ md-dialog.pop-sheet .base-pop { display: flex; flex-direction: column; gap: 4px;
      放大后 fixed 的底栏与吸顶标签页全部错位。这些是主要的文字输入位置。 */
   .lang-input, .money-input, .hp-now-input, .hex-input, .rb-select,
   .adv-cost-input, .card-rename-input, .field input, .sf-range input,
-  .def-bonus-item input, .ce-row input, .gl-plain-num, .gl-input {
+  .def-bonus-item input, .ce-row input, .rs-in, .gl-plain-num, .gl-input {
     font-size: 16px;
   }
   /* md-* 组件内部的输入字号由组件令牌决定，改 font-size 没用，要覆盖令牌 */

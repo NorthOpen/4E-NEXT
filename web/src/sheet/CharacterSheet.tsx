@@ -48,6 +48,8 @@ import { themeStarting, themeStartingPowers, themeExtraPowers, themeOptionalPowe
 import { CustomBonusEditor, OtherLink } from "../components/CustomBonusEditor";
 // 备注胶囊：与速览页最底部的「备注」是同一块组件、同一份数据（Character.glanceNotes）
 import NoteChips from "../components/NoteChips";
+// 抗力与豁免：生命栏的分栏板块（简略胶囊 + 编辑对话框），数据在 Character.resistances / saveBonuses
+import ResistSavePanel from "../components/ResistSavePanel";
 // 灵能点推导：与速览页共用（速览页长休需按同一规则恢复灵能点）
 import { psionicPowerPoints, hybridPowerPoints } from "./powerpoints";
 // 防御推导（装备/职业特性自动加值、AC 属性替换）：与速览页共用同一实现
@@ -7269,6 +7271,8 @@ export default function CharacterSheet({
               <div className="hp-extra-row"><span>额外回复值</span><input type="number" value={surgeValueBonus} onChange={(e) => setChar((p) => ({ ...p, surgeValueBonus: Math.floor(Number(e.target.value) || 0) }))} /></div>
 
             </div>
+            {/* 抗力与豁免：生命栏的分栏板块（外面只放简略胶囊，点开在对话框里逐条编辑） */}
+            <ResistSavePanel char={char} setChar={setChar} />
           </div>
         </div>
       </div>

@@ -260,6 +260,11 @@ export function migrateCharacter(c: Partial<Character>): Character {
     surgeBonus: base.surgeBonus ?? 0,
     surgeValueBonus: base.surgeValueBonus ?? 0,
     tempHp: base.tempHp ?? 0,
+    // 抗力 / 豁免：旧存档没有这两把键 → 空列表；单条结构手改坏时按字段收敛（见 normResistances）。
+    // 传入**原始存档**：补过默认值的 base 里已经是空数组，判断不出「旧卡没有这字段」与「玩家删空了」——
+    // 这里两种都该得到空列表，所以直接用 c 上的原值。
+    resistances: normResistances((c as { resistances?: unknown }).resistances),
+    saveBonuses: normSaveBonuses((c as { saveBonuses?: unknown }).saveBonuses),
     spellbook: base.spellbook ?? [],
     backpack: base.backpack ?? [],
     powerUsed: base.powerUsed ?? {},
@@ -391,6 +396,11 @@ export interface Character {
   surgeBonus: number; // 额外回复力（次数）
   surgeValueBonus: number; // 额外回复值
   tempHp: number; // 临时生命值
+  // 抗力 / 豁免：生命板块「抗力与豁免」分栏里玩家自己记的两组条目（见下方 ResistEntry / SaveEntry）。
+  // 不参与生命、防御等任何推导 —— 4E 的抗力与豁免加值散落在种族特性、专长、物品与威能正文里，
+  // 由玩家按桌面上的实际效果手记，比自动解析可靠；人物页与速览页读写的是同一份。
+  resistances: ResistEntry[];
+  saveBonuses: SaveEntry[];
   // 储备页：法术书（威能槽）与背包（装备槽）
   spellbook: string[];
   backpack: string[];
@@ -405,6 +415,80 @@ export interface Character {
   // 速览页「备注」：玩家手动添加的小胶囊（当前条件、临时加值、DM 现场裁定），可增、可改、可删。
   // 不入 GlanceState —— 那是「休息就归零」的临时状态，备注属于玩家内容，休整后要继续留着。
   glanceNotes: string[];
+}
+
+// ====================================================================
+// —— 抗力与豁免：生命板块里的两组玩家手记 ——
+//
+// 4E 的抗力（「火焰抗力 10」）与豁免加值（「对毒素的豁免 +5」）几乎都以自然语言散落在
+// 种族特性、专长、物品与威能的正文里，自动解析既不可靠也没必要 —— 玩家在桌面上要的只是
+// 一眼看到「抗什么、怕什么、哪项豁免有几多」。所以这里就是两组纯记录：类型 / 对象 → 数值，
+// 不参与防御、生命等任何推导。人物页的生命板块把它们放在「额外生命值」下面，
+// 外面只显示简略胶囊、点开在对话框里逐条编辑（见 components/ResistSavePanel）。
+// ====================================================================
+
+export interface ResistEntry {
+  /** 伤害类型：「火焰」「寒冰」……自由文本；快捷胶囊给的是 4E 标准十种伤害类型 */
+  type: string;
+  /** 抗力值：只记减免量，不写「抗力」二字；负数没有意义，按 ≥ 0 收敛 */
+  value: number;
+}
+
+export interface SaveEntry {
+  /** 对抗的对象：「毒素」「恐惧」「死亡」……自由文本。4E 没有统一的豁免表，玩家按卡上写的填 */
+  label: string;
+  /** 豁免检定加值，可为负（某项豁免被削弱时留个记号） */
+  value: number;
+}
+
+/** 4E 标准伤害类型（快捷胶囊按这个顺序排；顺序与官方表一致：强酸 / 寒冰 / 火焰 / 力场 / 闪电 / 暗蚀 / 毒素 / 心灵 / 光耀 / 雷鸣）。 */
+export const RESIST_TYPES = ["强酸", "寒冰", "火焰", "力场", "闪电", "暗蚀", "毒素", "心灵", "光耀", "雷鸣"];
+
+/** 数值收敛：非数字 → fallback；越界夹回区间并取整（手改坏的存档不该在界面上变成 NaN）。 */
+function intIn(value: unknown, lo: number, hi: number, fallback = 0): number {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, Math.trunc(n)));
+}
+
+/**
+ * 抗力归一化：只留 { type, value } 两条字段。
+ * 没有类型的条目是「加了行还没填」的草稿（对话框关闭时会主动清掉，见 ResistSavePanel），
+ * 存档里真出现也一并丢弃 —— 「5 点抗力」不写对抗什么，本身没有意义。
+ */
+export function normResistances(raw: unknown): ResistEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: ResistEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const type = typeof (item as { type?: unknown }).type === "string" ? (item as { type: string }).type.trim().slice(0, 12) : "";
+    if (!type) continue;
+    out.push({ type, value: intIn((item as { value?: unknown }).value, 0, 999) });
+  }
+  return out;
+}
+
+/** 豁免归一化：同 normResistances，没有对抗对象的条目同样是草稿；数值区间放到 −99…99。 */
+export function normSaveBonuses(raw: unknown): SaveEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SaveEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const label = typeof (item as { label?: unknown }).label === "string" ? (item as { label: string }).label.trim().slice(0, 12) : "";
+    if (!label) continue;
+    out.push({ label, value: intIn((item as { value?: unknown }).value, -99, 99) });
+  }
+  return out;
+}
+
+/** 抗力简写：「火焰 5」。胶囊、速览页与文字导出共用这一种写法，三处不会各写一套。 */
+export function fmtResist(entry: ResistEntry): string {
+  return (entry.type || "其他") + " " + entry.value;
+}
+
+/** 豁免简写：「毒素 +5」。正数带「+」，负数按原样显示。 */
+export function fmtSaveBonus(entry: SaveEntry): string {
+  return (entry.label || "其他") + " " + (entry.value >= 0 ? "+" + entry.value : String(entry.value));
 }
 
 // 人物创建：四个 Markdown 栏位
@@ -529,6 +613,8 @@ export function defaultCharacter(): Character {
     surgeBonus: 0,
     surgeValueBonus: 0,
     tempHp: 0,
+    resistances: [],
+    saveBonuses: [],
     spellbook: [],
     backpack: [],
     powerUsed: {},

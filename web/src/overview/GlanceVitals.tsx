@@ -1,7 +1,7 @@
-// 速览页「生命」分区：当前生命值 / 临时生命值 / 回复力 / 回气 / 死亡豁免。
-// 全部写回人物页同一份字段（hpNow / tempHp / glance），两页数字实时一致。
+// 速览页「生命」分区：当前生命值 / 临时生命值 / 回复力 / 回气 / 死亡豁免 / 抗力与豁免。
+// 全部写回人物页同一份字段（hpNow / tempHp / glance / resistances / saveBonuses），两页实时一致。
 import { useState, type Dispatch, type SetStateAction } from "react";
-import type { Character } from "../sheet/character";
+import { fmtResist, fmtSaveBonus, type Character } from "../sheet/character";
 import type { GlanceData } from "./derive";
 import { FilledButton, FilledTonalButton, IconButton, OutlinedTextField } from "../components/md";
 import { GlancePips, GlanceZone, fmtMod } from "./ui";
@@ -204,6 +204,54 @@ export default function GlanceVitals({ char, setChar, d }: Props) {
           </span>
         </div>
       )}
+
+      {/* 抗力与豁免：与人物页生命板块同一份手记，这里只做展示（和其它速览分区一样，改的是人物页）。
+          没有记录时整块不出现 —— 空的两行「—」在速览页只是占地方。 */}
+      <GlanceResistSaves char={char} />
     </GlanceZone>
+  );
+}
+
+/**
+ * 抗力与豁免（速览页版，只读）：两行「标签 + 胶囊」，与人物页那一栏同构，
+ * 但按速览页的 HUD 密度取值（12px / 26dp）。没有记录时返回 null。
+ */
+function GlanceResistSaves({ char }: { char: Character }) {
+  const resists = (char.resistances ?? []).filter((r) => r.type.trim() !== "");
+  const saves = (char.saveBonuses ?? []).filter((s) => s.label.trim() !== "");
+  if (resists.length === 0 && saves.length === 0) return null;
+  return (
+    <div className="gl-rs">
+      <div className="gl-line">
+        <span className="gl-line-label">抗力</span>
+        <div className="gl-rs-tags">
+          {resists.length === 0 ? (
+            <span className="gl-rs-none">—</span>
+          ) : (
+            resists.map((r, i) => (
+              <span key={i} className="gl-rs-pill" title={"伤害抗力：" + fmtResist(r)}>
+                <span className="gl-rs-k">{r.type}</span>
+                <b>{r.value}</b>
+              </span>
+            ))
+          )}
+        </div>
+      </div>
+      <div className="gl-line">
+        <span className="gl-line-label">豁免</span>
+        <div className="gl-rs-tags">
+          {saves.length === 0 ? (
+            <span className="gl-rs-none">—</span>
+          ) : (
+            saves.map((s, i) => (
+              <span key={i} className="gl-rs-pill save" title={"豁免检定：" + fmtSaveBonus(s)}>
+                <span className="gl-rs-k">{s.label}</span>
+                <b>{fmtMod(s.value)}</b>
+              </span>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

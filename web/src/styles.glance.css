@@ -307,6 +307,25 @@
 .gl-surge-num { font-size: 15px; font-variant-numeric: tabular-nums; }
 .gl-surge-num b { font-weight: var(--fw-heading); color: var(--md-sys-color-primary); }
 
+/* ---- 生命：抗力与豁免（只读展示；记录与编辑都在人物页，两页读同一份数据） ----
+   两行「标签 + 胶囊」，胶囊按速览页的 HUD 密度取值（12px / 26dp），比人物页窄栏里那版大一号。
+   顶部 1dp 分隔线把「打的 / 回的」这些会变的数字，和下面这组查表用的静态记录分开。
+   没有记录时组件直接不渲染，这里也就没有空态样式。 */
+.gl-rs { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding-top: 9px; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.gl-rs-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.gl-rs-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  box-sizing: border-box; height: 26px; padding: 0 9px;
+  border-radius: var(--md-sys-shape-corner-full);
+  background: var(--md-sys-color-surface-container-high);
+  font-size: 12px; line-height: 18px; white-space: nowrap;
+}
+.gl-rs-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--md-sys-color-on-surface-variant); }
+.gl-rs-pill b { font-weight: var(--fw-subheading); color: var(--md-sys-color-primary); font-variant-numeric: tabular-nums; }
+/* 豁免与抗力靠颜色分开读：同一形状的两行，数值一主色一第三色 */
+.gl-rs-pill.save b { color: var(--md-sys-color-tertiary); }
+.gl-rs-none { font-size: 12px; line-height: 26px; color: var(--md-sys-color-outline); }
+
 .gl-pips { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .gl-pip {
   width: 13px; height: 13px; padding: 0; cursor: pointer;

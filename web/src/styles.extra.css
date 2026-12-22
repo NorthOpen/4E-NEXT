@@ -2524,3 +2524,60 @@ md-dialog.sheet-dialog.sheet-dialog-growth {
 /* 编辑备注的对话框：只有一行输入，宽度不必跟着其它 SheetDialog 拉满 */
 .note-dialog { width: min(420px, calc(100vw - 40px)); }
 .note-edit { width: 100%; }
+
+/* ===== ⑰ 抗力与豁免（生命板块的分栏 + 编辑对话框） =====
+   这一栏是玩家手记，不是推导出来的数值：外面只摆两行胶囊（抗力 / 豁免），
+   逐条编辑收进 md-dialog（见 components/ResistSavePanel）。
+   配色沿用生命板块同一套 token：outline-variant 分隔线、surface-container 胶囊底；
+   数值用主色（抗力）与第三色（豁免）区分两组 —— 同一形状的两行，靠颜色就能分开读。 */
+
+/* —— 生命板块里的分栏 ——
+   双栏版式下整列只有 ~200px，胶囊必须能换行；标签固定一列，胶囊在右侧自己折行。 */
+.rs-panel { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.rs-head { display: flex; align-items: center; gap: 6px; }
+.rs-title { font-size: 12.5px; font-weight: var(--fw-subheading); color: var(--md-sys-color-on-surface-variant); }
+/* 「编辑」与同一张卡里的「查看详情」是同一族按钮（胶囊底 + 主色文字），这里再收一档尺寸。
+   它是这一栏唯一的入口（外面只有胶囊，没有别的可点），手机上手指标不中 20dp 高的胶囊：
+   按钮里的那枚空 span 把命中范围向四周撑到约 40×40，外观不变。
+   不能用 ::before —— 全局那条 `:where(button…)::before` 是按钮状态层（pointer-events:none）。 */
+.rs-head .def-detail-btn { position: relative; padding: 2px 9px; font-size: 11px; }
+.rs-edit-hit { position: absolute; inset: -10px -8px; }
+.rs-rows { display: flex; flex-direction: column; gap: 5px; }
+.rs-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px; align-items: start; }
+.rs-key { font-size: 11.5px; font-weight: var(--fw-label); line-height: 18px; color: var(--md-sys-color-on-surface-variant); white-space: nowrap; }
+.rs-tags { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.rs-pill { display: inline-flex; align-items: baseline; gap: 3px; max-width: 100%; padding: 0 6px; border-radius: var(--md-sys-shape-corner-small); background: var(--md-sys-color-surface-container-high); font-size: 11px; line-height: 18px; white-space: nowrap; }
+.rs-pill-k { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--md-sys-color-on-surface-variant); }
+.rs-pill b { font-weight: var(--fw-label); color: var(--md-sys-color-primary); font-variant-numeric: tabular-nums; }
+.rs-pill.save b { color: var(--md-sys-color-tertiary); }
+.rs-none { font-size: 11.5px; line-height: 18px; color: var(--md-sys-color-outline); }
+
+/* —— 编辑对话框 ——
+   两组列表，一组一行（类型 / 值 / 删除）：只有几行内容，不必跟着其它 SheetDialog 拉满。 */
+.rs-dialog { width: min(520px, calc(100vw - 40px)); }
+.rs-ed { display: flex; flex-direction: column; gap: 14px; padding-top: 2px; }
+/* 打开时焦点落在这个容器上（见 ResistSavePanel 里的 autofocus）：容器不是可操作控件，不画焦点环 */
+.rs-ed:focus { outline: none; }
+.rs-ed-sec { display: flex; flex-direction: column; gap: 8px; }
+.rs-ed-head { display: flex; align-items: baseline; gap: 8px; }
+.rs-ed-title { font-size: 14px; font-weight: var(--fw-subheading); color: var(--md-sys-color-primary); }
+.rs-ed-hint { font-size: 11.5px; color: var(--md-sys-color-on-surface-variant); }
+.rs-ed-list { display: flex; flex-direction: column; gap: 6px; }
+.rs-ed-empty { font-size: 12.5px; color: var(--md-sys-color-on-surface-variant); padding: 2px 0; }
+.rs-ed-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 40px; gap: 8px; align-items: center; }
+/* 行内输入：MD3 filled text field 的视觉（surface-container-highest + 顶角圆 + 1dp 底线），
+   56dp 高的官方输入框塞不进这种一条一行的列表 —— 与详情弹窗的 .ce-row 同一套做法（同为 40dp）。 */
+.rs-in { box-sizing: border-box; width: 100%; height: 40px; padding: 0 9px; border: none; border-radius: var(--md-sys-shape-corner-extra-small) var(--md-sys-shape-corner-extra-small) 0 0; background: var(--md-sys-color-surface-container-highest); color: var(--md-sys-color-on-surface); font: inherit; font-size: 13.5px; box-shadow: inset 0 -1px 0 0 var(--md-sys-color-on-surface-variant); transition: background-color var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard), box-shadow var(--md-sys-motion-duration-short2) var(--md-sys-motion-easing-standard); }
+.rs-in::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: 0.75; }
+.rs-in:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, var(--md-sys-color-surface-container-highest)); }
+.rs-in:focus { outline: none; box-shadow: inset 0 -2px 0 0 var(--md-sys-color-primary); background: color-mix(in srgb, var(--md-sys-color-on-surface) 6%, var(--md-sys-color-surface-container-highest)); }
+.rs-in-val { text-align: center; -moz-appearance: textfield; font-variant-numeric: tabular-nums; }
+.rs-in-val::-webkit-outer-spin-button, .rs-in-val::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.rs-del { --md-icon-button-icon-size: 20px; --md-icon-button-state-layer-width: 40px; --md-icon-button-state-layer-height: 40px; --md-icon-button-icon-color: var(--md-sys-color-on-surface-variant); width: 40px; height: 40px; flex: none; }
+.rs-ed-actions { display: flex; align-items: center; }
+.rs-add { --md-assist-chip-container-height: 36px; --md-assist-chip-label-text-size: 12.5px; --md-assist-chip-with-icon-leading-space: 10px; --md-assist-chip-with-icon-trailing-space: 14px; }
+.rs-add .material-symbols-outlined { font-size: 18px; }
+/* 标准伤害类型快捷胶囊：一排 32dp 的 assist chip，标签与胶囊同一行 */
+.rs-quick { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rs-quick-label { font-size: 11.5px; color: var(--md-sys-color-on-surface-variant); }
+.rs-quick-chip { --md-assist-chip-container-height: 32px; --md-assist-chip-label-text-size: 12px; }

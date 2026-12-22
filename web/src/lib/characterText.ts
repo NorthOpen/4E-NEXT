@@ -12,7 +12,7 @@
 import type { Entry, PowerBlock } from "../data/types";
 import { loadCategory } from "../data/loaders";
 import type { Character } from "../sheet/character";
-import { ABILITY_LABELS, cleanDisplayName, isItemFree, isRitualFree } from "../sheet/character";
+import { ABILITY_LABELS, cleanDisplayName, fmtResist, fmtSaveBonus, isItemFree, isRitualFree } from "../sheet/character";
 import { deriveGlance, type GlanceData, type GlanceSource } from "../overview/derive";
 import {
   classFeaturesHtml,
@@ -718,6 +718,11 @@ function statsBlocks(char: Character, data: TextExportData): Block[] {
   if (char.hpBonus) rows.push(["额外生命", fmtSigned(char.hpBonus)]);
   if (char.surgeBonus) rows.push(["额外回复力", fmtSigned(char.surgeBonus)]);
   if (char.surgeValueBonus) rows.push(["额外回复值", fmtSigned(char.surgeValueBonus)]);
+  // 抗力 / 豁免：人物页「生命」板块里玩家手记的两组条目，与面板同一套写法（fmtResist / fmtSaveBonus）
+  const resists = (char.resistances ?? []).filter((r) => r.type.trim());
+  const saves = (char.saveBonuses ?? []).filter((s) => s.label.trim());
+  if (resists.length) rows.push(["抗力", resists.map(fmtResist).join("、")]);
+  if (saves.length) rows.push(["豁免", saves.map(fmtSaveBonus).join("、")]);
 
   const abilityRows = (Object.keys(ABILITY_LABELS) as (keyof typeof ABILITY_LABELS)[]).map((key) => [
     ABILITY_LABELS[key].zh,
