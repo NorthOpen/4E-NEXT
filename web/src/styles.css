@@ -2270,8 +2270,8 @@ md-dialog.sheet-dialog-xw .picker-cards {
 .lt-cell .topbar .portrait-col { justify-content: flex-start; }
 .lt-cell .topbar .portrait-col > .resource-panel {
   flex: 1 1 auto;
-  /* 分隔线的位置由 JS 实测后写进 margin-top：要落在右侧「体重 / 视觉」那一行的底边上。
-     两栏是各自独立的排版流，行高随模式 / 宽度 / 内容变化，固定值对不准（见 CharacterSheet 的对齐 effect）。 */
+  /* 行动资源由 CSS 在剩余空间里平分；不要再由 JS 实测右侧行高后写 margin-top——
+     顶部卡会被这个 margin 反向撑高，测量目标随之下移，容易形成正反馈。 */
   margin-top: 0;
   padding: 12px 0 0;
   border: 0;
@@ -3026,4 +3026,3 @@ html[data-font="serif"] {
   .ple-row-wide { grid-column: auto; }
   .ple-zone-hint { display: none; }
 }
-

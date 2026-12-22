@@ -188,23 +188,8 @@ const SLOT_CATS: { key: keyof PowerSlots; label: string; color: string }[] = [
   { key: "special", label: "种族/职业威能", color: POWER_CATEGORIES[4].color },
 ];
 
-// 双栏顶部区立绘列的排版基准（dp）：
-//   DIVIDER_MIN_GAP ——「经验」底边与「行动资源」分隔线之间至少留的空隙：左列两格往下贴右侧两行时，
-//                      只能吃这段空隙，见 CharacterSheet 里立绘列的对齐 effect。
-//   STACK_MIN_GAP ——「等级」与「经验」之间的最小空隙：两者各自去贴右侧那两行，但绝不许叠在一起。
-const DIVIDER_MIN_GAP = 16;
-const STACK_MIN_GAP = 6;
-
 /** 语言快选的常见语言（玩家仍可在输入框里自由输入别的） */
 const LANGUAGE_OPTIONS = ["通用语", "地底语", "龙语", "矮人语", "精灵语", "巨人语", "地精语", "原始语", "天界语", "深渊语"];
-
-/** 顶部信息区一格的标签文案：渲染态取纯文本标签，编辑态取 MD 填充字段的 label 属性。 */
-function infoCellLabel(cell: Element | null): string {
-  if (!cell) return "";
-  const rendered = cell.querySelector(".render-name");
-  if (rendered) return (rendered.textContent ?? "").trim();
-  return (cell.querySelector("md-filled-text-field")?.getAttribute("label") ?? "").trim();
-}
 
 function resizeSlots(arr: (string | undefined)[], n: number): (string | undefined)[] {
   const out = [...arr];
@@ -4984,7 +4969,7 @@ export default function CharacterSheet({
   // 注意：程序化设置 activeTabIndex 同样会冒泡 change，所以必须先比对当前值，
   // 否则同步 → change → 同步 会来回触发。
   const tabsBarRef = useRef<HTMLDivElement>(null);
-  // 角色信息卡：用于把「行动资源」上方那条分隔线对齐到右侧「体重 / 视觉」那一行的底边
+  // 角色信息卡：仅用于清掉旧版双栏对齐遗留的内联补偿；不要再在这里测量并回写布局。
   const topbarRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!groupedMobile || !activeGroup) return;
@@ -5038,121 +5023,25 @@ export default function CharacterSheet({
   // 同步镜像：滚动联动要读「当前高亮」做同行去重，但不能把它放进 effect 依赖，
   // 否则每次高亮变化都会拆掉重装一次滚动监听。
   const equipSectionRef = useRef("");
-  // 立绘列的对齐（只在双栏生效）：立绘列与信息区是两条独立的排版流，行高又随模式 / 宽度 / 内容变化，
-  // 固定 margin 对不准，只能实测后写回。左列两格各自对上右侧「性别」那一行的两行：
-  //   ①「等级」—— 这一格与「性别」字段同顶同底：标题「等级」贴字段框顶边、步进器贴字段框底边；
-  //   ②「经验」—— 底边落在「体型」那一行的底边上。体型跟性别排在同一行时这条不成立
-  //      （1001–1280 的四列排布就是这样），此时经验留在自然位置；
-  //   ③「行动资源」的分隔线 —— 钉在「体重 / 视觉」那一行的底边（原有行为）。
-  // 三者互相牵动（等级一动带着经验走，经验又决定分隔线的位置），每轮按 ①→②→③ 校一遍，跑三轮收敛。
-  // 位置都按「绝对量」算：先把当前 margin 减回去得到自然位置，再和目标比对 —— 上一轮量歪了下一轮能自己收回来，
-  // 不会把误差一层层叠进去。① ② 往下贴时都受「经验底边 → 分隔线」这段空隙限制（留够 DIVIDER_MIN_GAP），
-  // 宁可差几个像素，也不让下面的横线和「行动点 / 里程碑 / 灵能点」被挤成一团。
+  // 双栏顶部区完全交给 CSS 排版。这里曾通过 useLayoutEffect 实测右侧行位置，再把差值写成
+  // 立绘列的 inline marginTop，同时用 ResizeObserver 观察同一张卡片。margin 会反过来改变
+  // 卡片高度和测量目标，形成反馈并可能膨胀到千万像素；不要再引入这种「测量 → 改自身高度 → 再测量」的对齐。
+  // 这里只做一次清理，避免热更新后旧版本留下的内联补偿继续生效。
   useLayoutEffect(() => {
     const card = topbarRef.current;
-    if (layout !== "double" || !card) {
-      const stalePanel = card?.querySelector<HTMLElement>(".portrait-col > .resource-panel");
-      if (stalePanel) stalePanel.style.marginTop = "";
-      for (const el of card?.querySelectorAll<HTMLElement>('.portrait-col > [data-anchor]') ?? []) {
-        el.style.marginTop = "";
-        el.style.height = "";
-        const ctrl = el.querySelector<HTMLElement>(".stepper, .render-value");
-        if (ctrl) ctrl.style.transform = "";
+    if (!card) return;
+    const stalePanel = card.querySelector<HTMLElement>(".portrait-col > .resource-panel");
+    if (stalePanel) stalePanel.style.marginTop = "";
+    for (const el of card.querySelectorAll<HTMLElement>(".portrait-col > [data-anchor]")) {
+      el.style.marginTop = "";
+      el.style.height = "";
+      const ctrl = el.querySelector<HTMLElement>(".stepper, .render-value");
+      if (ctrl) {
+        ctrl.style.transform = "";
+        delete ctrl.dataset.dy;
       }
-      return;
     }
-    let raf = 0;
-    const sync = () => {
-      raf = 0;
-      const row3 = card.querySelector<HTMLElement>(".info-row.row-3");
-      const panel = card.querySelector<HTMLElement>(".portrait-col > .resource-panel");
-      const level = card.querySelector<HTMLElement>('.portrait-col > [data-anchor="level"]');
-      const xp = card.querySelector<HTMLElement>('.portrait-col > [data-anchor="xp"]');
-      if (!row3 || !panel) return;
-      // 右侧要对照的两格：性别（左列第一行）、体型（左列第二行）。按标签找，别死记 DOM 顺序。
-      const cells = [...row3.children] as HTMLElement[];
-      const pick = (name: string, fallback: number) =>
-        cells.find((c) => infoCellLabel(c) === name) ?? cells[fallback] ?? null;
-      const gender = pick("性别", 0);
-      const body = pick("体型", 2);
-      // 体型要另起一行才谈得上「左列第二格对行内第二行」；四列排布里它和性别同一行，不做对齐。
-      const bodyOnOwnRow =
-        !!body && !!gender && body.getBoundingClientRect().top > gender.getBoundingClientRect().top + 2;
-      // 内联 margin 就是「已经让出去的位移」，量到的位置减去它才是自然位置。
-      const mtOf = (el: HTMLElement | null) => (el ? parseFloat(el.style.marginTop) || 0 : 0);
-      for (let i = 0; i < 3; i++) {
-        // 分隔线的落点是「体重 / 视觉」行的底边：所有「别压到分隔线」的判断都对着它算，
-        // 「经验底边到分隔线至少留 DIVIDER_MIN_GAP」.
-        const row3Bottom = row3.getBoundingClientRect().bottom;
-        // ① 等级这一格与「性别」字段同顶同底：标题贴字段框的顶边、步进器贴它的底边。
-        //    顶边靠 margin 把整格推过去；底边靠把「步进器」单独下推 —— 用 transform 而不是把格子撑高，
-        //    撑高会多占这一列的纵向空间，窄屏下会把下面的分隔线和行动资源顶下去（还会和预算判定互相打架）。
-        if (level && gender) {
-          const cell = gender.getBoundingClientRect();
-          const l = mtOf(level);
-          const naturalTop = level.getBoundingClientRect().top - l;
-          let want = cell.top - naturalTop;
-          if (xp) {
-            // 预算按「经验的自然底边 + 位移」现算，不看上一轮写进去的旧值 —— 换宽度后能自己收回来。
-            // 夹在 0 以上：空隙本来就紧张时只做到「不再往下让」，不能反过来把整组往上顶。
-            const xpNaturalBottom = xp.getBoundingClientRect().bottom - l - mtOf(xp);
-            want = Math.min(want, Math.max(0, row3Bottom - DIVIDER_MIN_GAP - xpNaturalBottom));
-          }
-          const next = Math.round(want);
-          if (Math.abs(next - l) > 0.5) level.style.marginTop = next + "px";
-          // 步进器下推量 = 字段框底边 - 步进器「未推过」时的底边；只往下推，别把控件往上提。
-          // 已推开多少记在 dataset 上，测的时候先减回去 —— 否则量到的是推过的位置，会来回抖。
-          const ctrl = level.querySelector<HTMLElement>(".stepper, .render-value");
-          if (ctrl) {
-            const applied = parseFloat(ctrl.dataset.dy ?? "0") || 0;
-            const naturalBottom = ctrl.getBoundingClientRect().bottom - applied;
-            let dy = Math.round(Math.max(0, cell.bottom - naturalBottom));
-            if (xp) dy = Math.min(dy, Math.max(0, Math.round(xp.getBoundingClientRect().top - 4 - naturalBottom)));
-            dy = Math.min(dy, 20);
-            if (dy !== applied) {
-              ctrl.dataset.dy = String(dy);
-              ctrl.style.transform = dy > 0 ? `translateY(${dy}px)` : "";
-            }
-          }
-        }
-        // ② 经验底边 ↔ 体型行底边
-        if (xp) {
-          if (bodyOnOwnRow && body) {
-            const l = mtOf(level);
-            const x = mtOf(xp);
-            const box = xp.getBoundingClientRect();
-            const naturalTop = box.top - l - x;
-            const levelBottom = level ? level.getBoundingClientRect().bottom : -1e6;
-            // 目标底边 = 体型行底边；上不压等级、下不压分隔线
-            const wantBottom = Math.min(
-              Math.max(body.getBoundingClientRect().bottom, levelBottom + STACK_MIN_GAP + box.height),
-              row3Bottom - DIVIDER_MIN_GAP
-            );
-            const next = Math.round(wantBottom - box.height - naturalTop - l);
-            if (Math.abs(next - x) > 0.5) xp.style.marginTop = next + "px";
-          } else if (xp.style.marginTop) {
-            // 切到「体型和性别同一行」的布局后，把上一套宽度下留下的补偿清掉
-            xp.style.marginTop = "";
-          }
-        }
-        // ③ 分隔线钉回「体重 / 视觉」行底边
-        const curP = parseFloat(getComputedStyle(panel).marginTop) || 0;
-        const delta = row3Bottom - panel.getBoundingClientRect().top;
-        const nextP = Math.max(0, Math.round(curP + delta));
-        if (Math.abs(nextP - curP) > 0.5) panel.style.marginTop = nextP + "px";
-      }
-    };
-    sync();
-    // 字体还没就位时会再排一次版（行高与折行都可能变），落定后补校一遍；
-    // 组件已经卸载就什么都不做，别对着一堆脱离文档的节点写 margin。
-    let disposed = false;
-    if (document.fonts && document.fonts.status !== "loaded") {
-      document.fonts.ready.then(() => { if (!disposed && !raf) raf = requestAnimationFrame(sync); });
-    }
-    const ro = new ResizeObserver(() => { if (!raf) raf = requestAnimationFrame(sync); });
-    ro.observe(card);
-    return () => { disposed = true; ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
-  });
+  }, [layout]);
   const equipNavRef = useRef<HTMLElement>(null);
   // 点击导航后有一段平滑滚动，这期间滚动监听读到的都是中间位置；
   // 记住「目标滚动位置」，等真正滚到位再把高亮交回滚动联动
@@ -6850,7 +6739,7 @@ export default function CharacterSheet({
         <div className="topbar-flex">
           <div className="portrait-col">
             <PortraitFrame />
-            {/* data-anchor：立绘列的竖排锚点，供下面那条对齐 effect 实测用（见「等级 / 经验」对齐的实现） */}
+            {/* data-anchor：旧版对齐逻辑可能残留的内联补偿清理锚点（见上方的 cleanup effect）。 */}
             {mode === "render" ? (
               <div className="render-field" data-anchor="level"><span className="render-name">等级</span><span className="render-value">{char.level}</span></div>
             ) : (
