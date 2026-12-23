@@ -1,7 +1,8 @@
 // WebDAV 连接配置与设备标识的本地持久化。
 //
-// 注意：密码就存在浏览器 localStorage 里——这是纯前端方案的固有代价。
-// 因此界面上必须明说「只用应用专用密码、可随时吊销」，绝不能引导用户填账号登录密码。
+// 网页端不把应用密码写入 localStorage：密码只保留在当前页面内存，刷新/关闭后需重填。
+// 桌面端与安卓端仍由各自的原生存储加密落盘。界面上必须明说「只用应用专用密码、
+// 可随时吊销」，绝不能引导用户填账号登录密码。
 
 import { platform } from "@platform";
 import { safeSetItem, uid } from "../storage";
@@ -9,6 +10,11 @@ import { DEFAULT_SYNC_CONFIG, type SyncConfig } from "./types";
 
 const CONFIG_KEY = "4enext.webdav.v1";
 const DEVICE_KEY = "4enext.deviceId.v1";
+
+/** 网页端不持久化应用密码，只留在当前页面内存；桌面/安卓继续走原生加密存储。 */
+export const SYNC_PASSWORD_SESSION_ONLY = platform.kind === "web";
+
+let sessionPassword = "";
 
 /** 读取同步配置（缺省字段回落默认值）。 */
 export function loadSyncConfig(): SyncConfig {
@@ -22,6 +28,13 @@ export function loadSyncConfig(): SyncConfig {
     if (typeof s.password === "string") out.password = s.password;
     if (typeof s.dir === "string") out.dir = s.dir;
     if (typeof s.enabled === "boolean") out.enabled = s.enabled;
+    if (SYNC_PASSWORD_SESSION_ONLY) {
+      const legacyPassword = out.password;
+      if (!sessionPassword && legacyPassword) sessionPassword = legacyPassword;
+      out.password = sessionPassword;
+      // 旧版网页端曾把应用密码写入 localStorage：只写回非敏感字段，把它从持久存储清掉。
+      if (legacyPassword) safeSetItem(CONFIG_KEY, JSON.stringify({ ...s, password: "" }));
+    }
   } catch {
     /* 损坏就回落默认，不让同步配置把设置页整个拖崩 */
   }
@@ -29,6 +42,10 @@ export function loadSyncConfig(): SyncConfig {
 }
 
 export function saveSyncConfig(c: SyncConfig): boolean {
+  if (SYNC_PASSWORD_SESSION_ONLY) {
+    sessionPassword = c.password;
+    return safeSetItem(CONFIG_KEY, JSON.stringify({ ...c, password: "" }));
+  }
   return safeSetItem(CONFIG_KEY, JSON.stringify(c));
 }
 

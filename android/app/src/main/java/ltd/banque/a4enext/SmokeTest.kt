@@ -47,6 +47,7 @@ object SmokeTest {
           return fin();
         }
         add('原生桥已注入', true);
+        add('更新桥接已注入', !!(B.updates && typeof B.updates.install === 'function'));
 
         // 3. 版本号三处对齐：
         //      · B.version          —— 原生桥报的（BuildConfig.VERSION_NAME）

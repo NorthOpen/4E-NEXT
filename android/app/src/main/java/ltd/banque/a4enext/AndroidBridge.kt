@@ -30,6 +30,7 @@ class AndroidBridge(
     private val webViewProvider: () -> WebView,
     private val store: NativeStore,
     private val exporter: NativeExporter,
+    private val updater: NativeUpdater,
     private val versionName: String,
     /**
      * 网页端报告应用主题（深色 / 浅色）时回调，由宿主切换状态栏与导航栏图标的明暗。
@@ -290,6 +291,32 @@ class AndroidBridge(
         return id.toString()
     }
 
+    @JavascriptInterface
+    fun update(reqJson: String): String {
+        val id = nextId.getAndIncrement()
+        if (!fromApp()) {
+            postResult(id, error = "拒绝：调用方不是本应用页面")
+            return id.toString()
+        }
+        val req = try {
+            JSONObject(reqJson)
+        } catch (t: Throwable) {
+            postResult(id, error = "更新参数不是合法 JSON：" + (t.message ?: ""))
+            return id.toString()
+        }
+
+        pending[id] = true
+        updater.install(
+            req.optString("url", ""),
+            req.optString("sha256", ""),
+            req.optLong("size", 0L),
+            req.optString("version", ""),
+        ) { payload ->
+            postResult(id, payload = payload)
+        }
+        return id.toString()
+    }
+
     // ---------------------------------------------------------------- 回调回传
 
     private fun postResult(id: Long, payload: JSONObject? = null, error: String? = null) {
@@ -308,6 +335,7 @@ class AndroidBridge(
     fun shutdown() {
         network.shutdownNow()
         exports.shutdownNow()
+        updater.shutdown()
         pending.clear()
     }
 }

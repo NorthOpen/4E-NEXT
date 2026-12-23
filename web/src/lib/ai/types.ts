@@ -36,7 +36,7 @@ export interface AiProvider {
   corsNote: string;
 }
 
-/** API Key 的存法：device = 落盘保存（桌面端由主进程加密）；session = 只活在内存里，刷新即失效。 */
+/** API Key 的存法：device = 落盘保存（桌面端/安卓端由系统加密）；session = 只活在内存里，刷新即失效。网页端固定为 session。 */
 export type KeyStorage = "device" | "session";
 
 export interface AiConfig {

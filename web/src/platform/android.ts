@@ -12,7 +12,7 @@
 //                而绝大多数 WebDAV 服务端不返回 Access-Control-Allow-Methods。
 //   · fonts   —— 与桌面端一样内置，完全离线
 
-import type { HttpResponse, HttpRequestOptions, Platform, SaveResult } from "./types";
+import type { HttpResponse, HttpRequestOptions, Platform, SaveResult, UpdateInstallRequest } from "./types";
 
 // 作为 @platform 的安卓端解析目标，必须和 index.ts 一样把类型再导出，
 // 否则安卓构建下从 @platform 引入类型会解析失败。
@@ -39,6 +39,12 @@ interface BridgeHttpResult {
   error?: string;
 }
 
+interface BridgeUpdateResult {
+  ok: boolean;
+  message?: string;
+  error?: string;
+}
+
 /** 原生对象形状。方法名与 AndroidBridge.kt 的 @JavascriptInterface 一一对应。 */
 interface AndroidNative {
   version(): string;
@@ -54,6 +60,7 @@ interface AndroidNative {
   storageReady(): boolean;
   httpRequest(reqJson: string): string;
   saveFile(payloadJson: string): string;
+  update(reqJson: string): string;
 }
 
 /** 由 document-start 注入的 shim 包装出来的、给应用用的那份 API。 */
@@ -81,6 +88,9 @@ interface AndroidBridge {
     body?: string | null;
     timeoutMs: number;
   }): Promise<BridgeHttpResult>;
+  updates: {
+    install(req: UpdateInstallRequest): Promise<BridgeUpdateResult>;
+  };
 }
 
 declare global {
@@ -123,6 +133,15 @@ export const platform: Platform = {
   // 对自建 WebDAV 是跨源，而 PROPFIND/MKCOL 是非简单方法、必然触发预检，
   // 多数 WebDAV 服务端默认不返回 Access-Control-Allow-Methods。
   nativeTransport: true,
+  updates: {
+    target: "android-apk",
+    supported: true,
+    async install(req) {
+      const res = await bridge().updates.install(req);
+      if (!res.ok) throw new Error(res.error || "更新失败。");
+      return { message: res.message };
+    },
+  },
 
   fonts: {
     // 与桌面端同形：两支字体都随产物打包（见 vite.config.ts 的 androidAssets()），

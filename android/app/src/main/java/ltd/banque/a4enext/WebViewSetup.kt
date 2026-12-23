@@ -93,6 +93,7 @@ object WebViewSetup {
           };
           try {
             if (kind === 'http') { N.httpRequest(JSON.stringify(payload)); }
+            else if (kind === 'update') { N.update(JSON.stringify(payload)); }
             else { N.saveFile(JSON.stringify(payload)); }
           } catch (e) {
             delete cb[id];
@@ -138,6 +139,16 @@ object WebViewSetup {
             body: req.body == null ? null : String(req.body),
             timeoutMs: req.timeoutMs || 30000
           });
+        },
+        updates: {
+          install: function (req) {
+            return call('update', {
+              url: String(req.url),
+              sha256: String(req.sha256),
+              size: Number(req.size),
+              version: String(req.version)
+            });
+          }
         }
       };
     })();

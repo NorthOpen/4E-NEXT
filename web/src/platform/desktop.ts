@@ -7,7 +7,7 @@
 //
 // 注意：storage 只换"放在哪里"，值仍是同样的 JSON 字符串。
 
-import type { HttpResponse, HttpRequestOptions, Platform, SaveResult } from "./types";
+import type { HttpResponse, HttpRequestOptions, Platform, PlatformUpdates, SaveResult, UpdateTarget } from "./types";
 
 // 作为 @platform 的桌面端解析目标，必须和 index.ts 一样把类型再导出，
 // 否则桌面构建下从 @platform 引入类型会解析失败。
@@ -36,6 +36,7 @@ interface BridgeHttpResult {
 
 interface DesktopBridge {
   version: string;
+  update: { target: UpdateTarget; supported: boolean; reason?: string } | null;
   storage: {
     getItem(key: string): string | null;
     setItem(key: string, value: string): void;
@@ -52,6 +53,13 @@ interface DesktopBridge {
     body?: string;
     timeoutMs: number;
   }): Promise<BridgeHttpResult>;
+  installUpdate(req: {
+    url: string;
+    sha256: string;
+    version: string;
+    assetName: string;
+    size: number;
+  }): Promise<{ ok: boolean; message?: string; error?: string }>;
 }
 
 declare global {
@@ -74,11 +82,27 @@ function toSaveResult(r: BridgeSaveResult): SaveResult {
   return { ok: false, reason: r.reason ?? "保存失败" };
 }
 
+function desktopUpdates(): PlatformUpdates | null {
+  const info = window.__4ENEXT_DESKTOP__?.update;
+  if (!info) return null;
+  return {
+    target: info.target,
+    supported: info.supported === true,
+    reason: info.reason,
+    async install(req) {
+      const res = await bridge().installUpdate(req);
+      if (!res.ok) throw new Error(res.error || "启动安装程序失败。");
+      return { message: res.message };
+    },
+  };
+}
+
 export const platform: Platform = {
   kind: "desktop",
   version: window.__4ENEXT_DESKTOP__?.version ?? "0.0.0",
   // 请求由 Electron 主进程发出，不经过浏览器同源策略
   nativeTransport: true,
+  updates: desktopUpdates(),
 
   fonts: {
     // 衬线/无衬线两支字体都随渲染产物打包（desktop/assets/fonts/chiron.css），

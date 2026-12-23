@@ -22,6 +22,7 @@ import {
 import SheetDialog from "./SheetDialog";
 import { chatText } from "../lib/ai/chat";
 import {
+  AI_KEY_SESSION_ONLY,
   activeProvider,
   apiKeyFor,
   effectiveBaseUrl,
@@ -97,7 +98,12 @@ export default function AiSetupBar({
   const modelNote = provider.modelNotes?.[effectiveModel(cur)];
 
   function patch(p: Partial<AiConfig>) {
-    const next = { ...cur, ...p };
+    const next: AiConfig = {
+      ...cur,
+      ...p,
+      // 网页端无论调用方传什么，都不能切到持久化存法。
+      ...(AI_KEY_SESSION_ONLY ? { keyStorage: "session" as const } : {}),
+    };
     if (controlled) onCfgChange?.(next);
     else setOwnCfg(next);
     // 受控与非受控都落库：连接配置是应用级设置，两边必须看到同一份
@@ -251,6 +257,8 @@ export default function AiSetupBar({
                 role="radio"
                 aria-checked={cur.keyStorage === "device"}
                 className={"md3-seg-btn" + (cur.keyStorage === "device" ? " on" : "")}
+                disabled={AI_KEY_SESSION_ONLY}
+                title={AI_KEY_SESSION_ONLY ? "网页版不能安全地长期保存 API Key" : undefined}
                 onClick={() => patch({ keyStorage: "device" })}
               >
                 {cur.keyStorage === "device" && <span className="material-symbols-outlined md3-seg-check">check</span>}
@@ -268,6 +276,12 @@ export default function AiSetupBar({
               </button>
             </div>
           </div>
+          <p className="hint">
+            {AI_KEY_SESSION_ONLY
+              ? "网页版不会把 API Key 写入浏览器存储：只保留在当前页面内存，刷新或关闭后需要重新填写。需要长期保存请使用桌面版或安卓版。"
+              : "“保存在本机”由系统加密后落盘；共享电脑建议选“仅本次会话”。"}
+            页面打开期间，本页脚本仍可能读到 Key；请使用可随时吊销的专用 Key。
+          </p>
           <div className="ai-field">
             <FilledTextField
               label="接口地址（Base URL）"

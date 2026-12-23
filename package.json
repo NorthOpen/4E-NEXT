@@ -1,6 +1,6 @@
 {
   "name": "4enext",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "packageManager": "pnpm@11.21.0",
   "type": "module",
@@ -26,6 +26,10 @@
     "test:proficiency": "node web/scripts/proficiency-selftest.mjs",
     "test:power-grants": "node web/scripts/power-grants-selftest.mjs",
     "test:storage-read": "node web/scripts/storage-read-selftest.mjs",
+    "test:credentials": "node web/scripts/credentials-selftest.mjs",
+    "test:update": "node web/scripts/update-selftest.mjs",
+    "test:update-service": "node web/scripts/update-service-selftest.mjs",
+    "test:updater": "node desktop/scripts/updater-selftest.mjs",
     "release:android": "node android/scripts/make-release.mjs",
     "smoke:android": "node android/scripts/smoke.mjs"
   },

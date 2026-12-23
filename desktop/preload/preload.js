@@ -26,6 +26,7 @@ ipcRenderer.on("storage:error", (_event, message) => {
 
 contextBridge.exposeInMainWorld("__4ENEXT_DESKTOP__", {
   version: String(info.version || "0.0.0"),
+  update: info.update || null,
 
   storage: {
     getItem(key) {
@@ -62,5 +63,9 @@ contextBridge.exposeInMainWorld("__4ENEXT_DESKTOP__", {
 
   http(req) {
     return ipcRenderer.invoke("http:request", req);
+  },
+
+  installUpdate(req) {
+    return ipcRenderer.invoke("update:install", req);
   },
 });

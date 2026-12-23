@@ -10,6 +10,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, safeStorage, s
 const fs = require("node:fs");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { installDesktopUpdate, updateCapability } = require("./updater");
 
 const RENDERER_DIR = path.join(__dirname, "..", "renderer");
 const PRELOAD = path.join(__dirname, "..", "preload", "preload.js");
@@ -38,9 +39,11 @@ const CSP = [
 // 便携模式：可执行文件同目录放一个 portable.txt，数据就写在程序目录的 data/ 里。
 // 免安装绿色版（U 盘、解压即用）理应如此——卸载 = 删文件夹，不往系统里留东西。
 // 必须在任何 app.getPath("userData") 之前设置。
+let portableMode = false;
 try {
   const exeDir = path.dirname(app.getPath("exe"));
   if (fs.existsSync(path.join(exeDir, "portable.txt"))) {
+    portableMode = true;
     app.setPath("userData", path.join(exeDir, "data"));
   }
 } catch {
@@ -518,7 +521,7 @@ function registerIpc() {
   });
 
   ipcMain.on("app:info", (event) => {
-    event.returnValue = { version: app.getVersion(), storageTotal: STORAGE_TOTAL };
+    event.returnValue = { version: app.getVersion(), storageTotal: STORAGE_TOTAL, update: updateCapability(portableMode) };
   });
 
   ipcMain.on("storage:set", (_event, key, value) => {
@@ -573,6 +576,16 @@ function registerIpc() {
       return blockedRequest("已拒绝访问 " + url.origin + "（未获授权，可能是数据里带的脚本在探测内网）。");
     }
     return davRequest(req);
+  });
+
+  ipcMain.handle("update:install", async (event, req) => {
+    if (!isAppFrame(event)) return { ok: false, error: "请求来源不是 4E NEXT 自身的页面，已拒绝。" };
+    try {
+      const result = await installDesktopUpdate(req, portableMode);
+      return { ok: true, message: result && result.message };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    }
   });
 }
 
@@ -723,6 +736,7 @@ async function runSmoke(win) {
 
   try {
     add("预加载桥已注入", await evaluate("typeof window.__4ENEXT_DESKTOP__ === 'object'"));
+    add("更新能力已接入", await evaluate("!!window.__4ENEXT_DESKTOP__.update && !!window.__4ENEXT_DESKTOP__.update.target"));
     add("应用版本可读", await evaluate("!!window.__4ENEXT_DESKTOP__.version"), await evaluate("window.__4ENEXT_DESKTOP__.version"));
 
     const storageOk = await evaluate(

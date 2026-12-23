@@ -30,11 +30,15 @@
 
 除网页版外，项目提供封装后的 Windows setup 与 portable 两种桌面版本、Android apk 版本，以及 Linux AppImage。为在意缓存占用和希望使用独立应用的用户提供。
 
-点击下载[Windows Desktop](https://github.com/NorthOpen/4E-NEXT/releases/tag/4E-NEXT-Desktop-V0.5.0)
+点击下载[Windows Desktop](https://github.com/NorthOpen/4E-NEXT/releases/tag/4E-NEXT-Desktop-V0.5.1)
 
-点击下载[Android Apk](https://github.com/NorthOpen/4E-NEXT/releases/tag/4E-NEXT-Android-V0.5.0)
+点击下载[Android Apk](https://github.com/NorthOpen/4E-NEXT/releases/tag/4E-NEXT-Android-V0.5.1)
 
-点击下载[Linux AppImage](https://github.com/NorthOpen/4E-NEXT/releases/tag/4E-NEXT-Linux-V0.5.0)
+点击下载[Linux AppImage](https://github.com/NorthOpen/4E-NEXT/releases/tag/4E-NEXT-Linux-V0.5.1)
+
+## 应用更新
+
+安卓、Windows 安装版和 Linux AppImage 可在「设置 → 应用更新」中检查、下载并安装新版本。应用每天首次启动时会自动检查一次；便携版和压缩包不会自替换，会改为前往发布页下载。
 
 ## WebDAV
 
@@ -50,6 +54,8 @@
 
 3. 打开 4E NEXT → 设置 → 数据与同步，填入 WebDAV 地址、用户名、应用密码与远端文件夹。
    远端文件夹默认 `4enext`，首次同步会自动创建，支持改名或删除。
+
+   > 网页版不会把 WebDAV 应用密码或 AI API Key 写入浏览器存储：它们只保留在当前页面内存，刷新或关闭后需要重新填写。桌面版和安卓版可选择由系统加密后保存在本机。
 
 4. 点「测试连接」，通过后打开「启用同步」，再点「立即同步」。
 

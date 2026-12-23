@@ -1047,6 +1047,20 @@ md-filled-text-field, md-filled-select { min-width: 0; }
 
 /* 设置页 */
 .settings { max-width: 640px; }
+.app-update { display: flex; flex-direction: column; gap: 12px; }
+.app-update .block-title { margin-bottom: 0; }
+.app-update-versions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--md-sys-shape-corner-medium); background: var(--md-sys-color-surface-container); }
+.app-update-version { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.app-update-version-label { font-size: 11px; line-height: 16px; letter-spacing: 0.4px; color: var(--md-sys-color-on-surface-variant); }
+.app-update-version-value { font-size: 22px; line-height: 28px; font-weight: 600; color: var(--md-sys-color-on-surface); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.app-update-version.has-update .app-update-version-value { color: var(--md-sys-color-primary); }
+.app-update-flow { color: var(--md-sys-color-outline); }
+.app-update-status { display: flex; align-items: center; gap: 6px; min-height: 20px; font-size: 13px; line-height: 20px; color: var(--md-sys-color-on-surface-variant); }
+.app-update-status .material-symbols-outlined { flex: none; font-size: 18px; }
+.app-update-status.is-available, .app-update-status.is-ok { color: var(--md-sys-color-primary); }
+.app-update-status.is-error { color: var(--md-sys-color-error); }
+.app-update-progress { width: 100%; }
+.app-update-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .settings-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
 .settings-row .field-label { min-width: 110px; }
 /* 值列不止一行时（致谢里成对列出的来源与日期），字段名要跟值列的第一行顶部对齐：

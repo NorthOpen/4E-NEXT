@@ -35,7 +35,7 @@ android/
   app/
     build.gradle.kts       模块配置：minSdk 31 / compileSdk 36 / 依赖版本
     src/main/
-      AndroidManifest.xml  权限只有 INTERNET；导出走 FileProvider
+      AndroidManifest.xml  权限：INTERNET / ACCESS_NETWORK_STATE / REQUEST_INSTALL_PACKAGES；导出与更新走 FileProvider
       assets/www/          网页端构建产物（由 web 构建生成，不入库）
       java/ltd/banque/a4enext/
         App.kt               进程级单例（持有 NativeStore）

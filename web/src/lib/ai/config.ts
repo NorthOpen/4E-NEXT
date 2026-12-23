@@ -1,15 +1,14 @@
 // AI 车卡：配置与凭据。
 //
 // 凭据处理沿用 WebDAV 那一套既有约定（四处都要照顾到，别漏）：
-//   · 存 platform.storage（网页 = localStorage，桌面 = 应用数据目录）
-//   · 桌面端落盘时由主进程用 safeStorage 加密（desktop/main/main.js 的 SECRET_FIELDS）
+//   · 网页端绝不把 Key 写入 localStorage，只保留在当前页面内存（刷新/关闭即失效）
+//   · 桌面端/安卓端可选 device：落盘时分别由 safeStorage / Android Keystore 加密
 //   · 不进备份（lib/backup.ts 的 EXCLUDED_PREFIXES）—— 不该落进随手放在下载目录的文件里
 //   · 不参与同步（lib/sync/document.ts 是唯一裁决处，这里一个字都不碰）
 //
-// 两种存法由用户选：
-//   device  —— 落盘保存（桌面端加密）；换机器/换系统账户要重填
-//   session —— 只活在内存里，刷新即失效；适合公用电脑或只想临时用一下
-// 界面必须明说：无论哪种，Key 都可能被同机的人或浏览器扩展读到，请用可随时吊销的专用 Key。
+// 网页端不能对同源脚本隐藏 localStorage 里的长期凭据，所以只有 session 一种存法；
+// 桌面/安卓才允许用户选择 device 或 session。页面打开期间 Key 仍可能被本页脚本读到，
+// 因此界面必须提醒使用可随时吊销的专用 Key。
 
 import { platform } from "@platform";
 import { safeSetItem } from "../storage";
@@ -17,6 +16,9 @@ import { providerById } from "./providers";
 import { AiError, type AiConfig, type AiProtocol, type AiProvider } from "./types";
 
 export const AI_KEY = "4enext.ai.v1";
+
+/** 网页端无法安全地长期保存 Key：强制只留在当前页面内存，不写入浏览器存储。 */
+export const AI_KEY_SESSION_ONLY = platform.kind === "web";
 
 /** 单次请求超时：模型生成一张卡的候选说明可能是几千 token，30 秒不够 */
 export const AI_TIMEOUT_MS = 120000;
@@ -27,7 +29,7 @@ export const DEFAULT_AI_CONFIG: AiConfig = {
   model: "",
   apiKey: "",
   apiKeys: {},
-  keyStorage: "device",
+  keyStorage: AI_KEY_SESSION_ONLY ? "session" : "device",
   temperature: 0.3,
   maxTokens: 0,
 };
@@ -50,11 +52,29 @@ export function loadAiConfig(): AiConfig {
     if (typeof s.model === "string") out.model = s.model;
     if (s.keyStorage === "device" || s.keyStorage === "session") out.keyStorage = s.keyStorage;
     // 按供应商分装的 Key 表；旧配置只有一把 apiKey，就地迁移成「当前供应商那一把」
-    const stored: Record<string, string> =
-      s.apiKeys && typeof s.apiKeys === "object" && !Array.isArray(s.apiKeys) ? { ...s.apiKeys } : {};
+    const stored: Record<string, string> = {};
+    if (s.apiKeys && typeof s.apiKeys === "object" && !Array.isArray(s.apiKeys)) {
+      for (const [id, key] of Object.entries(s.apiKeys)) {
+        if (typeof key === "string" && key) stored[id] = key;
+      }
+    }
     if (!stored[out.providerId] && typeof s.apiKey === "string" && s.apiKey) stored[out.providerId] = s.apiKey;
-    // 会话存法下存储里没有 Key（可能整表都没落盘），用内存里那一份
-    out.apiKeys = out.keyStorage === "session" ? { ...stored, ...sessionKeys } : stored;
+    if (AI_KEY_SESSION_ONLY) {
+      // 旧版网页端曾把 Key 写入 localStorage：先接进本次会话内存，再只写回非敏感字段。
+      sessionKeys = { ...stored, ...sessionKeys };
+      out.keyStorage = "session";
+      out.apiKeys = { ...sessionKeys };
+      const hadPersistedKey =
+        typeof s.apiKey === "string" && s.apiKey.length > 0
+          ? true
+          : Object.keys(stored).length > 0;
+      if (hadPersistedKey) {
+        safeSetItem(AI_KEY, JSON.stringify({ ...s, keyStorage: "session", apiKey: "", apiKeys: {} }));
+      }
+    } else {
+      // 会话存法下存储里没有 Key（可能整表都没落盘），用内存里那一份
+      out.apiKeys = out.keyStorage === "session" ? { ...stored, ...sessionKeys } : stored;
+    }
     out.apiKey = out.apiKeys[out.providerId] ?? "";
     if (typeof s.temperature === "number" && Number.isFinite(s.temperature)) out.temperature = s.temperature;
     if (typeof s.maxTokens === "number" && Number.isFinite(s.maxTokens)) out.maxTokens = s.maxTokens;
@@ -81,9 +101,9 @@ export function saveAiConfig(c: AiConfig): boolean {
   else delete keys[c.providerId];
   const normalized: AiConfig = { ...c, apiKeys: keys, apiKey: keys[c.providerId] ?? "" };
 
-  if (c.keyStorage === "session") {
+  if (AI_KEY_SESSION_ONLY || c.keyStorage === "session") {
     sessionKeys = keys;
-    return safeSetItem(AI_KEY, JSON.stringify({ ...normalized, apiKey: "", apiKeys: {} }));
+    return safeSetItem(AI_KEY, JSON.stringify({ ...normalized, keyStorage: "session", apiKey: "", apiKeys: {} }));
   }
   sessionKeys = {};
   return safeSetItem(AI_KEY, JSON.stringify(normalized));

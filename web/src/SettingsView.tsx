@@ -10,6 +10,8 @@ import PanelLayoutEditor from "./components/PanelLayoutEditor";
 import SyncSettings from "./components/SyncSettings";
 import StorageSettings from "./components/StorageSettings";
 import ReloadResourcesSettings from "./components/ReloadResourcesSettings";
+import AppUpdateSettings from "./components/AppUpdateSettings";
+import { platform } from "@platform";
 
 /**
  * 数据录入时间：构建期注入的是 ISO 串，界面上只用到「哪一天」。
@@ -285,9 +287,8 @@ export default function SettingsView({ layout, onStartTutorial, onStartGuide }: 
       </div>
 
       <div className="settings-col">
-      {/* 资源重新加载与本地存储放在右栏顶部：双栏时在右上，单栏时紧跟在「数据与同步」之后，
-          两种版式下的阅读顺序一致（功能设置在前，说明与版权在后）。 */}
-      <ReloadResourcesSettings />
+      {/* 应用更新（桌面/安卓）或资源重新加载（网页）与本地存储放在右栏顶部。 */}
+      {platform.kind === "web" ? <ReloadResourcesSettings /> : <AppUpdateSettings />}
       <StorageSettings onStartTutorial={onStartTutorial} onStartGuide={onStartGuide} />
 
       <section className="block">

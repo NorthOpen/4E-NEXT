@@ -3,7 +3,8 @@
 // 几个刻意的取舍：
 //   · 只做手动同步。自动同步一旦失败，用户根本不知道数据没上去；
 //     车卡器丢一张精心车出来的卡，比多点一次按钮严重得多。
-//   · 密码存浏览器本地的风险直接写在界面上，并引导用「应用专用密码」。
+//   · 网页版把密码只留在当前页面内存、不写浏览器存储；桌面/安卓加密保存。
+//     界面写明刷新后需重填，并引导用「应用专用密码」。
 //   · 同步失败时不隐藏原因：把可能的三条（CORS / 地址 / 网络）都摆出来。
 
 import { useState } from "react";
@@ -15,6 +16,7 @@ import {
   loadSyncState,
   saveSyncConfig,
   syncNow,
+  SYNC_PASSWORD_SESSION_ONLY,
   testConnection,
   SyncError,
   type SyncConfig,
@@ -142,6 +144,11 @@ export default function SyncSettings() {
           onInput={(e) => patch({ password: (e.target as HTMLInputElement).value ?? "" })}
         />
       </div>
+      {SYNC_PASSWORD_SESSION_ONLY && (
+        <p className="d4e-sync-msg warn">
+          网页版不把应用密码写入浏览器存储：密码只保留在当前页面内存，刷新或关闭后需要重新填写。桌面版和安卓版会由系统加密保存。
+        </p>
+      )}
 
       <div className="d4e-sync-field">
         <FilledTextField

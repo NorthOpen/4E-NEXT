@@ -118,7 +118,7 @@ export async function syncNow(): Promise<SyncOutcome> {
   return runSync(cfg);
 }
 
-export { loadSyncConfig, saveSyncConfig, isConfigured, deviceId } from "./config";
+export { loadSyncConfig, saveSyncConfig, isConfigured, deviceId, SYNC_PASSWORD_SESSION_ONLY } from "./config";
 export { loadSyncState, clearSyncBase } from "./base";
 export { testConnection } from "./webdav";
 export type { ConnectionReport } from "./webdav";

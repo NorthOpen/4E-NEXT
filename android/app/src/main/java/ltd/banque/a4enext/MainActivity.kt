@@ -45,6 +45,7 @@ class MainActivity : AppCompatActivity() {
             webViewProvider = { webView },
             store = app.store,
             exporter = NativeExporter(this),
+            updater = NativeUpdater(this),
             versionName = BuildConfig.VERSION_NAME,
             onDarkThemeChange = { dark -> applySystemBarsAppearance(dark) },
         )

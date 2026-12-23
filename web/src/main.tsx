@@ -6,6 +6,9 @@ import { platform } from "@platform";
 import { initRipple } from "./lib/ripple";
 import { initOverlayLock } from "./lib/overlayLock";
 import { registerNativeWriteErrorHook } from "./lib/storage";
+import { loadAiConfig } from "./lib/ai/config";
+import { loadSyncConfig } from "./lib/sync/config";
+import { initAutomaticUpdateCheck } from "./lib/updateService";
 import "./styles.css";
 // 增补样式（私设页 v2、导出分组）独立成文件，避免整份覆盖 styles.css 时被一并丢失
 import "./styles.extra.css";
@@ -45,6 +48,14 @@ initOverlayLock();
 // 安卓端：原生写盘失败时的反向入口（详见 lib/storage.ts 里的说明）。
 // 三种平台都调用它没有副作用——网页端与桌面端根本不会有原生来调。
 registerNativeWriteErrorHook();
+
+// 网页端不持久化凭据。启动时主动加载一次：旧版曾把 AI Key / WebDAV 应用密码写进
+// localStorage，这一读会把它们接进当前页面内存，并立即只写回非敏感配置。
+if (platform.kind === "web") {
+  loadAiConfig();
+  loadSyncConfig();
+}
+initAutomaticUpdateCheck();
 
 // 安卓返回键：系统返回键在 WebView 里默认直接退出应用，
 // 而这套界面里所有浮层（底部卡片、选择器、私设编辑器、导引模式…）的关闭动作

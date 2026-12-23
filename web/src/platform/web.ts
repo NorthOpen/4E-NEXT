@@ -44,6 +44,7 @@ export const platform: Platform = {
   version: __APP_VERSION__,
   // 网页端走浏览器 fetch，受同源策略约束——所以界面上要提示用户去配服务端 CORS
   nativeTransport: false,
+  updates: null,
 
   fonts: {
     // 无衬线体在网页端是第二张 CDN 样式表，由 ThemeProvider 按 fontMode 动态挂载/移除

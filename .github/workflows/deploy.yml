@@ -49,6 +49,18 @@ jobs:
       - name: WebDAV / sync tests
         run: pnpm test:webdav
 
+      - name: Web credential storage tests
+        run: pnpm test:credentials
+
+      - name: App update feed tests
+        run: pnpm test:update
+
+      - name: App update service tests
+        run: pnpm test:update-service
+
+      - name: Desktop updater validation tests
+        run: pnpm test:updater
+
       # 三端平台接缝的类型检查（_impls.ts 会强制三份实现都满足同一个 Platform 接口）
       - name: Typecheck all platform targets
         run: pnpm --filter 4enext-web typecheck

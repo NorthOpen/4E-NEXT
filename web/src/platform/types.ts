@@ -103,6 +103,31 @@ export interface PlatformFonts {
   readonly sansStylesheet: { href: string; crossOrigin: boolean } | null;
 }
 
+export type UpdateTarget = "android-apk" | "windows-installer" | "linux-appimage";
+
+export interface UpdateInstallRequest {
+  url: string;
+  sha256: string;
+  version: string;
+  assetName: string;
+  size: number;
+}
+
+export interface UpdateInstallResult {
+  /** 原生侧给出的下一步提示（例如安装器已打开） */
+  message?: string;
+}
+
+export interface PlatformUpdates {
+  readonly target: UpdateTarget;
+  /** 当前安装方式能否直接下载并启动安装器；便携版、开发模式等为 false */
+  readonly supported: boolean;
+  /** 不可自动安装时显示给用户的说明 */
+  readonly reason?: string;
+  /** 下载、校验并启动安装/重启；失败时以 Error 拒绝 */
+  install(req: UpdateInstallRequest): Promise<UpdateInstallResult>;
+}
+
 export interface Platform {
   /** "web" = 浏览器；"desktop" = Electron 外壳；"android" = 安卓 WebView 壳 */
   readonly kind: "web" | "desktop" | "android";
@@ -125,5 +150,6 @@ export interface Platform {
   readonly storage: PlatformStorage;
   readonly files: PlatformFiles;
   readonly fonts: PlatformFonts;
+  readonly updates: PlatformUpdates | null;
   http(url: string, opts?: HttpRequestOptions): Promise<HttpResponse>;
 }
