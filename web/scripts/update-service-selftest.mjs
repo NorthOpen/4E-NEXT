@@ -2,17 +2,25 @@
 // 自动更新服务自测：每日首次启动门控、手动检查、调用原生安装。
 // 用法：node web/scripts/update-service-selftest.mjs
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
-const esbuildEntry = path.join(repoRoot, "web", "node_modules", "esbuild", "lib", "main.js");
+let esbuildEntry;
+try {
+  const vitePkg = realpathSync(path.join(repoRoot, "web", "node_modules", "vite", "package.json"));
+  esbuildEntry = createRequire(vitePkg).resolve("esbuild");
+} catch {
+  console.error("无法解析 Vite 使用的 esbuild，无法运行更新服务自测。");
+  process.exit(1);
+}
 if (!existsSync(esbuildEntry)) {
-  console.error("找不到 esbuild，无法运行更新服务自测。");
+  console.error("找不到 esbuild（" + esbuildEntry + "），无法运行更新服务自测。");
   process.exit(1);
 }
 

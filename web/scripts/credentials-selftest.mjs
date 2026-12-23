@@ -9,15 +9,24 @@
 //   · 模块重新加载（模拟刷新）后，网页端凭据消失，但非敏感配置还在；
 //   · 桌面端仍允许 device 持久化，也仍支持 session 不落盘。
 
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
-const esbuildEntry = path.join(repoRoot, "web", "node_modules", "esbuild", "lib", "main.js");
+let esbuildEntry;
+try {
+  // esbuild 是 Vite 的依赖，pnpm 严格布局下不在 web/node_modules 顶层。
+  const vitePkg = realpathSync(path.join(repoRoot, "web", "node_modules", "vite", "package.json"));
+  esbuildEntry = createRequire(vitePkg).resolve("esbuild");
+} catch {
+  console.error("无法解析 Vite 使用的 esbuild，无法运行真实配置模块自测。");
+  process.exit(1);
+}
 if (!existsSync(esbuildEntry)) {
   console.error("找不到 esbuild（" + esbuildEntry + "），无法运行真实配置模块自测。");
   process.exit(1);
